@@ -4,6 +4,8 @@
   --primary-soft-color: #eff6ff;
   --page-background: #f8fafc;
   --surface-color: #ffffff;
+  --raised-color: #f1f5f9;
+  color-scheme: light;
   --text-color: #0f172a;
   --muted-text-color: #64748b;
   --border-color: #e2e8f0;
@@ -35,3 +37,45 @@
   --font-app: var(--app-font-family);
   --font-sans: var(--app-font-family);
 }
+
+
+/* Shared palette for store and platform screens. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --primary-color: #2563eb;
+  --primary-hover-color: #1d4ed8;
+  --primary-soft-color: #203454;
+  --page-background: #0b1220;
+  --surface-color: #111c2e;
+  --raised-color: #16243a;
+  --text-color: #e8eef8;
+  --muted-text-color: #97a7bf;
+  --border-color: #29384f;
+  --color-slate-50: #111c2e;
+  --color-slate-100: #16243a;
+  --color-slate-200: #29384f;
+  --color-slate-300: #40516b;
+  --color-slate-400: #8293ab;
+  --color-slate-500: #97a7bf;
+  --color-slate-600: #afbdd1;
+  --color-slate-700: #c2cee0;
+  --color-slate-800: #d1dbea;
+  --color-slate-900: #e8eef8;
+  --color-slate-950: #f4f7fc;
+}
+.theme-toggle {
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  background: var(--surface-color);
+  color: var(--muted-text-color);
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.theme-toggle:hover { background: var(--raised-color); color: var(--text-color); }
+.theme-toggle:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+.theme-toggle svg { width: 18px; height: 18px; }

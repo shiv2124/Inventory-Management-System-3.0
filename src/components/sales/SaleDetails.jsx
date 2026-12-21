@@ -11,12 +11,11 @@ function paymentEntries(payment = {}) {
   const card = Number(payment.cardPaise) || (payment.electronicMethod === 'CARD' ? Number(payment.electronicPaise) || 0 : 0);
   const upi = Number(payment.upiPaise) || (payment.electronicMethod === 'UPI' ? Number(payment.electronicPaise) || 0 : 0);
   const rows = [];
-  if (cash > 0) rows.push(['Cash', money(cash)]);
-  if (card > 0) rows.push(['Card', money(card)]);
-  if (upi > 0) rows.push(['UPI', money(upi)]);
-  if (!rows.length && Number(payment.electronicPaise) > 0) rows.push([payment.electronicMethod || 'Electronic', money(payment.electronicPaise)]);
-  if (cash > 0 && Number(payment.cashTenderedPaise) > 0) rows.push(['Tendered', money(payment.cashTenderedPaise)]);
-  if (cash > 0 && Number(payment.changePaise) > 0) rows.push(['Change', money(payment.changePaise)]);
+  if (cash > 0) rows.push(['Paid by cash', money(cash)]);
+  if (card > 0) rows.push(['Paid by card', money(card)]);
+  if (upi > 0) rows.push(['Paid by UPI', money(upi)]);
+  if (!rows.length && Number(payment.electronicPaise) > 0) rows.push(['Paid electronically', money(payment.electronicPaise)]);
+  if (cash > 0 && Number(payment.changePaise) > 0) rows.push(['Change returned', money(payment.changePaise)]);
   if (payment.reference) rows.push(['Reference', payment.reference]);
   return rows;
 }
@@ -41,7 +40,7 @@ export default function SaleDetails({ sale, onClose }) {
       .receipt-muted{color:#475569;font-size:11px;margin:2px 0}
       .receipt-meta{display:flex;justify-content:space-between;gap:16px;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;margin-bottom:14px;font-size:11px}
       .receipt-items{margin-bottom:14px;border-top:1px solid #e2e8f0}
-      .receipt-item{display:flex;justify-content:space-between;gap:14px;padding:12px 2px;border-bottom:1px solid #e2e8f0}
+      .receipt-item{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #e2e8f0}
       .receipt-item-main{min-width:0;flex:1}
       .receipt-item-name{font-weight:650}
       .sku{display:block;color:#64748b;font-size:10px}
@@ -49,9 +48,9 @@ export default function SaleDetails({ sale, onClose }) {
       .receipt-item-tax{font-size:10px;color:#64748b;margin-top:3px}
       .receipt-item-total{font-weight:700;white-space:nowrap}
       .receipt-mrp{text-decoration:line-through;color:#94a3b8;margin-left:8px;font-size:10px}
-      .receipt-summary{margin-left:auto;width:260px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:12px;font-size:12px}
+      .receipt-summary{margin-left:auto;width:260px;font-size:12px}
       .receipt-row{display:flex;justify-content:space-between;padding:3px 0}
-      .receipt-total{font-size:15px;font-weight:700;border-top:1px solid #cbd5e1;margin-top:6px;padding-top:8px}
+      .receipt-total{font-size:15px;font-weight:700;border-top:1px solid #cbd5e1;margin-top:6px;padding-top:8px;display:flex;justify-content:flex-end;gap:16px}
       .receipt-payments{margin-top:10px;padding-top:8px;border-top:1px dashed #cbd5e1;font-size:11px;color:#334155}
       @page{margin:12mm}
     </style></head><body>` + receipt.current.innerHTML + '</body></html>');
@@ -60,7 +59,7 @@ export default function SaleDetails({ sale, onClose }) {
     setTimeout(() => frame.remove(), 1000);
   }
 
-  return <ModalPortal onClose={onClose}><div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"><div ref={modal} role="dialog" aria-modal="true" aria-label="Sales receipt" className="card w-full max-w-3xl max-h-[90vh] overflow-y-auto p-6 space-y-5">
+  return <ModalPortal onClose={onClose}><div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"><div ref={modal} role="dialog" aria-modal="true" aria-label="Sales receipt" className="card w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-5">
     <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3">
       <h2 className="page-title">Sales receipt</h2>
       <ModalCloseButton onClick={onClose} />
@@ -91,12 +90,11 @@ export default function SaleDetails({ sale, onClose }) {
         {sale.lines.map(line => {
           const mrpPaise = Number(line.mrpPaise) || 0;
           const taxPaise = Number(line.taxPaise) || 0;
-          return <article className="receipt-item flex justify-between gap-4 py-3" key={line.productId}>
+          return <article className="receipt-item flex justify-between gap-3 py-2" key={line.productId}>
             <div className="receipt-item-main min-w-0 flex-1">
               <p className="receipt-item-name font-semibold text-slate-900">{line.productName}</p>
               {line.sku && <span className="sku block text-[11px] text-slate-500">{line.sku}</span>}
-              <p className="receipt-item-detail text-xs text-slate-600">{line.quantityMilli / 1000} {line.unit} × {money(line.unitPricePaise)} per {line.unit}</p>
-              <p className="receipt-item-tax text-[11px] text-slate-500">GST {Number(line.gstPercent) || 0}% included · {money(taxPaise)}</p>
+              <p className="receipt-item-detail text-xs text-slate-600">{line.quantityMilli / 1000} {line.unit} × {money(line.unitPricePaise)} per {line.unit} · GST {Number(line.gstPercent) || 0}% included ({money(taxPaise)})</p>
             </div>
             <div className="receipt-item-price shrink-0 text-right">
               <strong className="receipt-item-total block font-semibold text-slate-900">{money(line.totalPaise)}</strong>
@@ -106,9 +104,9 @@ export default function SaleDetails({ sale, onClose }) {
         })}
       </div>
 
-      <div className="receipt-summary ml-auto w-full max-w-xs rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-1.5 text-xs">
+      <div className="receipt-summary ml-auto w-full max-w-xs space-y-1.5 text-xs">
         <div className="receipt-row flex justify-between text-slate-600"><span>Tax included</span><span>{money(sale.taxPaise)}</span></div>
-        <div className="receipt-row receipt-total flex justify-between border-t border-slate-200 pt-2 text-base font-bold text-slate-900"><span>Total</span><span>{money(sale.totalPaise)}</span></div>
+        <div className="receipt-row receipt-total flex justify-end gap-4 border-t border-slate-200 pt-2 text-base font-bold text-slate-900"><span>Total</span><span>{money(sale.totalPaise)}</span></div>
         {payments.length > 0 && <div className="receipt-payments space-y-1 border-t border-dashed border-slate-300 pt-2 text-slate-700">
           {payments.map(([label, val]) => <div key={label} className="receipt-row flex justify-between"><span>{label}</span><span className="font-medium">{val}</span></div>)}
         </div>}

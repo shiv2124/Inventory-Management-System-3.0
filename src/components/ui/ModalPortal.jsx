@@ -4,6 +4,11 @@ import { createContext, useContext, useLayoutEffect, useRef, useId } from 'react
 const openLayers = [];
 const ModalDepth = createContext(0);
 let backgroundWasInert = false;
+let pointerInteraction = false;
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', () => { pointerInteraction = true; }, true);
+  document.addEventListener('keydown', () => { pointerInteraction = false; }, true);
+}
 
 function updateLayers() {
   const topLayer = openLayers.reduce((top, layer) => !top || layer.depth >= top.depth ? layer : top, null);
@@ -11,7 +16,7 @@ function updateLayers() {
 }
 
 // Render overlays outside page spacing, scroll containers and stacking contexts.
-export default function ModalPortal({ children, onClose }) {
+export default function ModalPortal({ children, onClose, suppressRestoreFocusRing = false }) {
   const layerRef = useRef(null);
   const openerRef=useRef(typeof document==='undefined'?null:document.activeElement);
   const titleId=useId();
@@ -39,9 +44,25 @@ export default function ModalPortal({ children, onClose }) {
         document.documentElement.classList.remove('modal-open');
         if (background) background.inert = backgroundWasInert;
       }
-      requestAnimationFrame(()=>{if(opener?.isConnected&&!opener.closest('[inert]'))opener.focus({preventScroll:true});});
+      requestAnimationFrame(() => {
+        // React development mode can replay the effect while the layer is still mounted.
+        if (layer.isConnected) return;
+        if (!opener?.isConnected || opener.closest('[inert]')) return;
+        if ((suppressRestoreFocusRing || pointerInteraction) && opener.matches('button, [role="button"], tr, [tabindex]')) {
+          opener.removeAttribute('data-pointer-focus');
+          opener.setAttribute('data-pointer-focus', '');
+          const clearPointerFocus = () => {
+            opener.removeAttribute('data-pointer-focus');
+            opener.removeEventListener('blur', clearPointerFocus);
+            opener.removeEventListener('keydown', clearPointerFocus);
+          };
+          opener.addEventListener('blur', clearPointerFocus);
+          opener.addEventListener('keydown', clearPointerFocus);
+        }
+        opener.focus({ preventScroll: true });
+      });
     };
-  }, [depth,titleId]);
+  }, [depth,titleId,suppressRestoreFocusRing]);
 
   const layer = <div ref={layerRef} data-modal-layer="" className="modal-layer" onClickCapture={event => {
     // A nested portal is a different layer, even though React bubbles its events here.

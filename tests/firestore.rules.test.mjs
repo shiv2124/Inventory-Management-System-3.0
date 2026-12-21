@@ -261,3 +261,13 @@ test('platform onboarding can atomically create a store and its first admin',asy
  await seed('users/disabled-platform',{name:'Disabled Platform Admin',email:'disabled@example.com',accountType:'SUPER_ADMIN',isActive:false});
  await denied(getDocs(collection(client('disabled-platform'),'stores')));
 });
+
+test('platform directory reads profiles and roles while store staff cannot list other stores', async () => {
+  await seed('users/platform-admin', { name: 'Platform Admin', accountType: 'SUPER_ADMIN', isActive: true });
+  const platform = client('platform-admin');
+  const profiles = await getDocsFromServer(collection(platform, 'users'));
+  assert.ok(profiles.docs.some(item => item.id === 'owner'));
+  assert.equal((await getDoc(doc(platform, 'roles', 'role_viewer'))).data().name, 'viewer');
+  await denied(getDocsFromServer(collection(viewer, 'users')));
+  await denied(getDoc(doc(viewer, 'users', 'platform-admin')));
+});

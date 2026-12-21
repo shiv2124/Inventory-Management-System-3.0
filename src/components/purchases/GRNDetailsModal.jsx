@@ -10,7 +10,7 @@ export default function GRNDetailsModal({ receipt, onClose }) {
   const { can } = useAuth();
   useModalFocusTrap(true, onClose, ref);
   return <ModalPortal onClose={onClose}><div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs p-4 flex items-center justify-center">
-    <section ref={ref} role="dialog" aria-modal="true" aria-label={`Goods receipt ${receipt.grnNumber}`} className="bg-white rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+    <section ref={ref} role="dialog" aria-modal="true" aria-label={`Goods receipt ${receipt.grnNumber}`} className="grn-details-modal bg-white rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
       <header className="px-6 py-4 border-b flex justify-between gap-3"><div><h3 className="font-bold">{receipt.grnNumber}</h3><p className="text-xs text-slate-500 mt-1">{receipt.supplierName} · {receipt.poNumber} · Invoice {receipt.invoiceNumber}</p></div><ModalCloseButton onClick={onClose} /></header>
       <div className="p-6 overflow-y-auto space-y-4 text-xs">
         <p>Accepted {receipt.totalAcceptedQty} · Damaged {receipt.totalDamagedQty} · Recorded by {receipt.receivedBy}</p>

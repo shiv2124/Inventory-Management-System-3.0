@@ -2,6 +2,7 @@ import StockNotifications from './StockNotifications';
 import {useData} from '../../context/DataContext';
 import {pricingBreadcrumb} from '../../config/pricingNavigation';
 import Icon from '../ui/Icon';
+import ThemeToggle from '../ui/ThemeToggle';
 // src/components/layout/Topbar.jsx
 import { useState, useRef, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -256,6 +257,7 @@ export default function Topbar({ onQuickAction, isSidebarCompact = false, onTogg
           );
         })()}
 
+        <ThemeToggle />
         {/* User Profile & Exit */}
         <div ref={profileRef} className="relative">
           <button type="button" aria-expanded={isProfileOpen} aria-controls="profile-details" aria-label="Open account details" onClick={() => { setIsMenuOpen(false); setIsProfileOpen(prev => !prev); }} className={`flex items-center gap-2.5 rounded-lg px-2 py-1 cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-600 transition-colors ${isProfileOpen ? 'bg-slate-50' : 'hover:bg-slate-50'}`}>

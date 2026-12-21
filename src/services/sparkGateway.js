@@ -1,13 +1,7 @@
 import {payloadIssue} from '../../functions/fieldPolicy.js';
 import { receiptLayerUnitCostPaise } from '../../functions/purchaseCost.js';
 import {loadPricingMetadata,transactionDocumentReader} from './pricingMetadata.js';
-import {getDoc as sdkGetDoc,getDocs as sdkGetDocs,query,where,runTransaction as sdkRunTransaction,setDoc as sdkSetDoc,updateDoc as sdkUpdateDoc} from 'firebase/firestore';
-import {traceFirestore,traceAction} from './devRequestLog.js';
-const getDoc=ref=>traceFirestore('GET',ref,()=>sdkGetDoc(ref));
-const getDocs=ref=>traceFirestore('QUERY',ref,()=>sdkGetDocs(ref));
-const setDoc=(ref,...args)=>traceFirestore('SET',ref,()=>sdkSetDoc(ref,...args));
-const updateDoc=(ref,...args)=>traceFirestore('UPDATE',ref,()=>sdkUpdateDoc(ref,...args));
-const runTransaction=(db,callback,...args)=>traceFirestore('TRANSACTION',null,()=>sdkRunTransaction(db,callback,...args));
+import {getDoc,getDocs,query,where,runTransaction,setDoc,updateDoc} from 'firebase/firestore';
 import {tenantCollection as collection,tenantDoc as doc} from './tenantFirestore.js';
 import {handleInventoryAction} from '../../functions/pricing.js';
 import {handleSalesAction} from '../../functions/sales.js';
@@ -22,7 +16,6 @@ const snapshot=(path,data)=>({id:path.split('/').at(-1),ref:{path,id:path.split(
 // Firebase SDK traffic and independently authorized by firestore.rules.
 export function createSparkGateway(db,getUid){
   return async function invoke(data,kind='inventory'){
-    return traceAction(kind,data.action || 'unknown',async()=>{
     const inputIssue=payloadIssue(data);if(inputIssue)throw Object.assign(new Error(inputIssue),{code:'invalid-argument'});
     const uid=getUid();if(!uid)deny('Please sign in again.');
     if(data.action==='dispatchStatus')return {record:{status:'UNAVAILABLE'}};
@@ -278,7 +271,6 @@ export function createSparkGateway(db,getUid){
     }
     if(['setPrice','activatePrice'].includes(action)&&can('margin_view')&&can('products_view_cost')){try{const review=await approveStock({db,uid,can,data:{action:'approveStock',productId:data.productId},list,policyVersionMap,categories});result.message+=` ${review.message}`;}catch(error){result.message+=` Stock pricing still needs review: ${error.message}`;}}
     return result;
-    });
   };
 }
 

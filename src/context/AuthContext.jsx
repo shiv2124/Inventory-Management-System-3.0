@@ -3,6 +3,7 @@ import {validateEmail,validatePassword} from '../utils/validation';
 import {entityIssue} from '../../functions/fieldPolicy';
 // src/context/AuthContext.jsx
 import { createContext, useContext, useState, useEffect } from 'react';
+import { useTheme } from './ThemeContext';
 import { auth, db, secondaryAuth } from '../config/firebase';
 import { 
   signInWithEmailAndPassword, 
@@ -17,14 +18,13 @@ import {
 } from 'firebase/auth';
 import { 
   doc as firestoreDoc,
-  getDoc as sdkGetDoc,
+  getDoc,
   collection as firestoreCollection, 
   query,
   where,
+  onSnapshot,
   writeBatch
 } from 'firebase/firestore';
-import { tracedSnapshot as onSnapshot, traceFirestore } from '../services/devRequestLog';
-const getDoc = ref => traceFirestore('GET', ref, () => sdkGetDoc(ref));
 import { INITIAL_ROLES } from '../data/initialData';
 import { saveDocument, removeDocument } from '../services/firestoreService';
 import { expandPermissions } from '../data/permissions';
@@ -38,12 +38,14 @@ const profileIsActive = profile => profile.accountType === 'SUPER_ADMIN'
   : (profile.isActive ?? profile['isActive ']) === true;
 
 export function AuthProvider({ children }) {
+  const { resetTheme } = useTheme();
   const [currentUser, setCurrentUser] = useState(null);
   const [roles, setRoles] = useState(INITIAL_ROLES);
   const [verifiedRole, setVerifiedRole] = useState(null);
   const [users, setUsers] = useState([]);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState('');
+  useEffect(() => { resetTheme(); }, [currentUser?.uid, resetTheme]);
 
   // ==========================================
   // 1. LISTEN TO FIREBASE AUTH STATE + LIVE PROFILE (Fixes stale session)
@@ -431,18 +433,18 @@ export function AuthProvider({ children }) {
 
   // Password Reset Email (Firebase sends an official reset email to the user)
   async function resetPassword(email) {
+    const acceptedMessage = 'If an account exists for this email, a password reset link will arrive shortly. Check your spam folder too.';
     try {
       await sendPasswordResetEmail(auth, email.trim());
-      return { 
-        success: true, 
-        message: 'Password reset link sent to your email. Please check your inbox.' 
-      };
+      return { success: true, message: acceptedMessage };
     } catch (error) {
-      console.error('Reset password error:', error);
-      return { 
-        success: false, 
-        message: 'Could not send reset email. Please verify the email address.' 
+      if (error.code === 'auth/user-not-found') return { success: true, message: acceptedMessage };
+      const messages = {
+        'auth/invalid-email': 'Enter a valid email address.',
+        'auth/too-many-requests': 'Too many reset attempts. Please try again later.',
+        'auth/network-request-failed': 'Unable to connect. Check your connection and try again.',
       };
+      return { success: false, message: messages[error.code] || 'Unable to request a reset link right now. Please try again or contact your administrator.' };
     }
   }
 
@@ -500,7 +502,7 @@ export function AuthProvider({ children }) {
         contactPhone: phone,
         businessType: cleanBusinessType,
         shopProfile: { legalName: '', email, phone, address: '', gstin: '' },
-        onboardingStatus: 'IN_PROGRESS',
+        onboardingStatus: 'ONBOARDED',
         notes: cleanNotes,
         createdAt: timestamp,
         updatedAt: timestamp

@@ -751,12 +751,12 @@ service cloud.firestore {
 
     // Account profiles stay at the database root, but every store profile is bound to one store.
     match /users/{uid} {
-      allow get: if signedIn() && request.auth.uid == uid
+      allow get: if isSuperAdmin() || signedIn() && request.auth.uid == uid
         || (isActiveStaff() && isOwner() && !exists(profileDocument(uid)))
         || (isActiveStaff() && !exists(profileDocument(uid)) && hasAnyPerm(['users_manage', 'approve_staff']))
         || (isActiveStaff() && resource.data.get('storeId', '') == myStoreId()
           && (isOwner() || hasAnyPerm(['users_manage', 'approve_staff'])));
-      allow list: if isActiveStaff() && resource.data.get('storeId', '') == myStoreId()
+      allow list: if isSuperAdmin() || isActiveStaff() && resource.data.get('storeId', '') == myStoreId()
         && (isOwner() || hasAnyPerm(['users_manage', 'approve_staff']));
 
       allow create: if isSuperAdmin() && isValidUser(request.resource.data, uid, false)
@@ -858,7 +858,7 @@ service cloud.firestore {
         && request.resource.data.contactPhone is string && request.resource.data.contactPhone.size() <= 30
         && request.resource.data.businessType is string && request.resource.data.businessType.size() <= 60
         && validPlatformShopProfile(request.resource.data.shopProfile)
-        && request.resource.data.onboardingStatus == 'IN_PROGRESS'
+        && request.resource.data.onboardingStatus in ['IN_PROGRESS','ONBOARDED']
         && request.resource.data.notes is string && request.resource.data.notes.size() <= 500
         && request.resource.data.createdAt is string && request.resource.data.updatedAt is string;
       allow update: if (isSuperAdmin()
@@ -964,7 +964,7 @@ service cloud.firestore {
 
     // ---------- 2. Roles Collection ----------
     match /stores/{storeId}/roles/{roleId} {
-      allow read: if storeAccess(storeId) && (isOwner()
+      allow read: if isSuperAdmin() || storeAccess(storeId) && (isOwner()
                   || (isActiveStaff() && (
                         (('roleId' in myProfile()) && roleId == myProfile().roleId)
                         || hasAnyPerm(['roles_manage', 'users_manage', 'approve_roles', 'approve_staff'])

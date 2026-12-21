@@ -1,0 +1,194 @@
+/* Keep utility backgrounds on the same surfaces as the platform console. */
+:root[data-theme="dark"] .bg-white { background-color: var(--surface-color); }
+:root[data-theme="dark"] .bg-slate-50 { background-color: var(--surface-color); }
+:root[data-theme="dark"] .hover\:bg-slate-50:hover { background-color: var(--surface-color); }
+:root[data-theme="dark"] .bg-slate-100 { background-color: var(--raised-color); }
+:root[data-theme="dark"] .hover\:bg-slate-100:hover { background-color: var(--raised-color); }
+:root[data-theme="dark"] .bg-slate-200 { background-color: var(--border-color); }
+:root[data-theme="dark"] .hover\:bg-slate-200:hover { background-color: var(--border-color); }
+:root[data-theme="dark"] .bg-slate-300 { background-color: var(--border-color); }
+:root[data-theme="dark"] .hover\:bg-slate-300:hover { background-color: var(--border-color); }
+:root[data-theme="dark"] .bg-slate-400 { background-color: var(--border-color); }
+:root[data-theme="dark"] .hover\:bg-slate-400:hover { background-color: var(--border-color); }
+:root[data-theme="dark"] .bg-slate-500 { background-color: var(--raised-color); }
+:root[data-theme="dark"] .hover\:bg-slate-500:hover { background-color: var(--raised-color); }
+:root[data-theme="dark"] .bg-slate-600 { background-color: var(--raised-color); }
+:root[data-theme="dark"] .hover\:bg-slate-600:hover { background-color: var(--raised-color); }
+:root[data-theme="dark"] .bg-slate-700 { background-color: var(--raised-color); }
+:root[data-theme="dark"] .hover\:bg-slate-700:hover { background-color: var(--raised-color); }
+:root[data-theme="dark"] .bg-slate-800 { background-color: var(--surface-color); }
+:root[data-theme="dark"] .hover\:bg-slate-800:hover { background-color: var(--surface-color); }
+:root[data-theme="dark"] .bg-slate-900 { background-color: var(--raised-color); }
+:root[data-theme="dark"] .hover\:bg-slate-900:hover { background-color: var(--raised-color); }
+:root[data-theme="dark"] .bg-slate-950 { background-color: var(--page-background); }
+:root[data-theme="dark"] .hover\:bg-slate-950:hover { background-color: var(--page-background); }
+:root[data-theme="dark"] .bg-blue-50 { background-color: #203454; }
+:root[data-theme="dark"] .bg-blue-100 { background-color: #203454; }
+:root[data-theme="dark"] .text-blue-600 { color: #a9c3ff; }
+:root[data-theme="dark"] .text-blue-700 { color: #a9c3ff; }
+:root[data-theme="dark"] .text-blue-800 { color: #a9c3ff; }
+:root[data-theme="dark"] .text-blue-900 { color: #a9c3ff; }
+:root[data-theme="dark"] .bg-sky-50 { background-color: #17364a; }
+:root[data-theme="dark"] .bg-sky-100 { background-color: #17364a; }
+:root[data-theme="dark"] .text-sky-600 { color: #91d5fa; }
+:root[data-theme="dark"] .text-sky-700 { color: #91d5fa; }
+:root[data-theme="dark"] .text-sky-800 { color: #91d5fa; }
+:root[data-theme="dark"] .text-sky-900 { color: #91d5fa; }
+:root[data-theme="dark"] .bg-green-50 { background-color: #17392f; }
+:root[data-theme="dark"] .bg-green-100 { background-color: #17392f; }
+:root[data-theme="dark"] .text-green-600 { color: #70d3a7; }
+:root[data-theme="dark"] .text-green-700 { color: #70d3a7; }
+:root[data-theme="dark"] .text-green-800 { color: #70d3a7; }
+:root[data-theme="dark"] .text-green-900 { color: #70d3a7; }
+:root[data-theme="dark"] .bg-emerald-50 { background-color: #17392f; }
+:root[data-theme="dark"] .bg-emerald-100 { background-color: #17392f; }
+:root[data-theme="dark"] .text-emerald-600 { color: #70d3a7; }
+:root[data-theme="dark"] .text-emerald-700 { color: #70d3a7; }
+:root[data-theme="dark"] .text-emerald-800 { color: #70d3a7; }
+:root[data-theme="dark"] .text-emerald-900 { color: #70d3a7; }
+:root[data-theme="dark"] .bg-red-50 { background-color: #351f2a; }
+:root[data-theme="dark"] .bg-red-100 { background-color: #351f2a; }
+:root[data-theme="dark"] .text-red-600 { color: #ff9aa4; }
+:root[data-theme="dark"] .text-red-700 { color: #ff9aa4; }
+:root[data-theme="dark"] .text-red-800 { color: #ff9aa4; }
+:root[data-theme="dark"] .text-red-900 { color: #ff9aa4; }
+:root[data-theme="dark"] .bg-rose-50 { background-color: #351f2a; }
+:root[data-theme="dark"] .bg-rose-100 { background-color: #351f2a; }
+:root[data-theme="dark"] .text-rose-600 { color: #ff9aa4; }
+:root[data-theme="dark"] .text-rose-700 { color: #ff9aa4; }
+:root[data-theme="dark"] .text-rose-800 { color: #ff9aa4; }
+:root[data-theme="dark"] .text-rose-900 { color: #ff9aa4; }
+:root[data-theme="dark"] .bg-amber-50 { background-color: #44321d; }
+:root[data-theme="dark"] .bg-amber-100 { background-color: #44321d; }
+:root[data-theme="dark"] .text-amber-600 { color: #f3bd66; }
+:root[data-theme="dark"] .text-amber-700 { color: #f3bd66; }
+:root[data-theme="dark"] .text-amber-800 { color: #f3bd66; }
+:root[data-theme="dark"] .text-amber-900 { color: #f3bd66; }
+:root[data-theme="dark"] .bg-yellow-50 { background-color: #44321d; }
+:root[data-theme="dark"] .bg-yellow-100 { background-color: #44321d; }
+:root[data-theme="dark"] .text-yellow-600 { color: #f3bd66; }
+:root[data-theme="dark"] .text-yellow-700 { color: #f3bd66; }
+:root[data-theme="dark"] .text-yellow-800 { color: #f3bd66; }
+:root[data-theme="dark"] .text-yellow-900 { color: #f3bd66; }
+:root[data-theme="dark"] .bg-orange-50 { background-color: #44321d; }
+:root[data-theme="dark"] .bg-orange-100 { background-color: #44321d; }
+:root[data-theme="dark"] .text-orange-600 { color: #f3bd66; }
+:root[data-theme="dark"] .text-orange-700 { color: #f3bd66; }
+:root[data-theme="dark"] .text-orange-800 { color: #f3bd66; }
+:root[data-theme="dark"] .text-orange-900 { color: #f3bd66; }
+:root[data-theme="dark"] .bg-purple-50 { background-color: #302747; }
+:root[data-theme="dark"] .bg-purple-100 { background-color: #302747; }
+:root[data-theme="dark"] .text-purple-600 { color: #c8adff; }
+:root[data-theme="dark"] .text-purple-700 { color: #c8adff; }
+:root[data-theme="dark"] .text-purple-800 { color: #c8adff; }
+:root[data-theme="dark"] .text-purple-900 { color: #c8adff; }
+:root[data-theme="dark"] .bg-indigo-50 { background-color: #262f50; }
+:root[data-theme="dark"] .bg-indigo-100 { background-color: #262f50; }
+:root[data-theme="dark"] .text-indigo-600 { color: #a9b9ff; }
+:root[data-theme="dark"] .text-indigo-700 { color: #a9b9ff; }
+:root[data-theme="dark"] .text-indigo-800 { color: #a9b9ff; }
+:root[data-theme="dark"] .text-indigo-900 { color: #a9b9ff; }
+:root[data-theme="dark"] :is(input, textarea, select) { color-scheme: dark; }
+
+/* Interactive controls keep readable surfaces in both themes. */
+:root[data-theme="dark"] :is(.form-input, .form-select, .search-input, .list-control,
+.dropdown-trigger, .date-picker-trigger, .modern-date-input):is(:focus, :focus-visible, :focus-within, .dropdown-open):not(:disabled) {
+  background-color: var(--raised-color);
+  color: var(--text-color);
+  border-color: var(--border-color);
+}
+:root[data-theme="dark"] :is(.form-input, .form-select, .search-input, .list-control,
+.dropdown-trigger, .date-picker-trigger):is(:focus, :focus-visible, :focus-within, .dropdown-open):not(:disabled) {
+  border-color: var(--primary-color);
+  box-shadow: 0 0 0 2px rgb(37 99 235 / .25);
+}
+:root[data-theme="dark"] :is(.form-input, .search-input, .dropdown-search-input)::placeholder {
+  color: var(--muted-text-color);
+}
+:root[data-theme="dark"] .interactive-row:hover {
+  background-color: var(--raised-color);
+  box-shadow: none;
+  transform: none;
+}
+:root[data-theme="dark"] .data-table :where(tbody > tr + tr),
+:root[data-theme="dark"] .grn-batch-row + .grn-batch-row {
+  border-color: var(--border-color);
+}
+:root[data-theme="dark"] :is(.divide-slate-100, .divide-slate-200, .divide-slate-200\/70) > * {
+  border-color: var(--border-color);
+}
+:root[data-theme="dark"] :is(.hover\:bg-white, .focus\:bg-white):is(:hover, :focus) {
+  background-color: var(--raised-color);
+}
+:root[data-theme="dark"] .button-edit {
+  background-color: var(--primary-soft-color);
+  color: #a9c3ff;
+  border-color: #39557c;
+}
+:root[data-theme="dark"] .button-edit:hover:not(:disabled) {
+  background-color: #294367;
+  color: #dce8ff;
+}
+:root[data-theme="dark"] .button-secondary:hover:not(:disabled),
+:root[data-theme="dark"] .pagination-button:hover:not(:disabled):not([aria-current]) {
+  background-color: var(--raised-color);
+  color: var(--text-color);
+}
+
+/* Date filters share the same surface and text as other secondary controls. */
+:root[data-theme="dark"] .date-range-clear {
+  background: var(--surface-color);
+  border-color: var(--border-color);
+  color: var(--text-color);
+}
+:root[data-theme="dark"] .date-range-clear:hover:not(:disabled) {
+  background: var(--raised-color);
+}
+
+/* Use a single visible focus indicator, including on controls with utility rings. */
+:is(.form-input, .form-select, .search-input, .list-control, .dropdown-trigger,
+    .date-picker-trigger, .date-range-clear):focus-visible,
+:root[data-theme="dark"] :is(.form-input, .form-select, .search-input, .list-control,
+    .dropdown-trigger, .date-picker-trigger, .date-range-clear):focus-visible {
+  outline: none;
+  border-color: var(--primary-color);
+  box-shadow: none;
+}
+:is(.button-primary, .button-secondary, .pagination-button):focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* Badge classes use applied utilities, so style their dark surfaces directly. */
+:root[data-theme="dark"] .badge-neutral { background: #233149; color: #c2cee0; border-color: #40516b; }
+:root[data-theme="dark"] .badge-info { background: #203454; color: #a9c3ff; border-color: #39557c; }
+:root[data-theme="dark"] .badge-success { background: #17392f; color: #70d3a7; border-color: #28664f; }
+:root[data-theme="dark"] .badge-warning { background: #44321d; color: #f3bd66; border-color: #73572d; }
+:root[data-theme="dark"] .badge-danger { background: #351f2a; color: #ff9aa4; border-color: #713743; }
+:root[data-theme="dark"] .badge-accent { background: #302747; color: #c8adff; border-color: #554375; }
+:root[data-theme="dark"] .staff-assigned-role {
+  background: var(--surface-color);
+  border-color: var(--border-color);
+  color: var(--text-color);
+}
+:root[data-theme="dark"] .staff-assigned-role > div > span:first-child {
+  color: #a9c3ff;
+}
+:root[data-theme="dark"] .staff-assigned-role > p {
+  color: var(--muted-text-color);
+}
+:root[data-theme="dark"] :is(.stock-details-modal, .receipt-batch-card, .grn-details-modal, .price-change-dialog) :is(header, footer, thead, th, tbody > tr, .receipt-batch-status) {
+  border-color: var(--border-color);
+}
+:root[data-theme="dark"] .receipt-batch-card table thead {
+  border-bottom: 1px solid var(--border-color);
+}
+:root[data-theme="dark"] :is(.stock-product-information, .pricing-history-section,
+  .pricing-policy-section, .receipt-batch-status) {
+  border-color: var(--border-color);
+}
+:root[data-theme="dark"] .receipt-batches-heading h3 > span {
+  background: var(--primary-soft-color);
+  color: #a9c3ff;
+}

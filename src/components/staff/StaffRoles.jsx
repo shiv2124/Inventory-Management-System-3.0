@@ -6,6 +6,7 @@ import Pagination, { SortSelect } from '../ui/Pagination';
 import FilterSelect from '../ui/FilterSelect';
 import { STAFF_SORTS, ROLE_SORTS } from '../../data/listSortOptions';
 import Badge from '../ui/Badge';
+import { StaffIdentity, StaffAccountStatus } from './ReadOnlyStaffTable';
 import ActivationButton from '../ui/ActivationButton';
 import DirectoryCard from '../patterns/DirectoryCard';
 import Table from '../ui/Table';
@@ -257,17 +258,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
                       className="interactive-row"
                     >
                       {/* Name & Email */}
-                      <td className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 font-bold flex items-center justify-center text-xs shrink-0">
-                          {(user.name || user.email || 'S').charAt(0).toUpperCase()}
-                        </div>
-                        <div>
-                          <p className="font-semibold text-slate-900 leading-tight">
-                            {user.name} {user.id === currentUser?.id && <span className="text-[10px] text-blue-600 font-bold">(You)</span>}
-                          </p>
-                          <p className="text-[11px] text-slate-400">{user.email}</p>
-                        </div>
-                      </td>
+                      <td><StaffIdentity user={user} isCurrent={user.id === currentUser?.id} /></td>
 
                       {/* Role */}
                       <td >
@@ -279,21 +270,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
                       </td>
 
                       {/* Status */}
-                      <td >
-                        {isPending ? (
-                          <Badge tone="warning" >
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                            Pending Approval
-                          </Badge>
-                        ) : user.isActive ? (
-                          <Badge tone="success" >
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                            Active
-                          </Badge>
-                        ) : (
-                          <Badge tone="neutral">Deactivated</Badge>
-                        )}
-                      </td>
+                      <td><StaffAccountStatus user={user} /></td>
 
                       {/* Joined Date */}
                       <td className="text-slate-500">

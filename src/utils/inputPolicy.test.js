@@ -16,6 +16,19 @@ test('email and password reject malformed/oversized input before auth',()=>{
  assert.equal(validatePassword('Abcd123!').isValid,true);
  assert.equal(validatePassword('a'.repeat(64)+'1!').isValid,false);
 });
+
+test('temporary passwords require length, both letter cases, a digit and a symbol', () => {
+ for (const password of ['Aa1!xyz', 'abcdefgh1!', 'ABCDEFG1!', 'Abcdefg!', 'Abcdefg1']) {
+  const result = validatePassword(password);
+  assert.equal(result.isValid, false);
+  assert.ok(result.message);
+ }
+ assert.equal(validatePassword('Abcdef1!').isValid, true);
+ assert.match(validatePassword('abc').message, /uppercase letter/);
+ assert.match(validatePassword('abc').message, /number/);
+ assert.match(validatePassword('abc').message, /special character/);
+ assert.equal(validatePassword('Abcdef1!', 'Abcdef1!').isValid, false);
+});
 test('form gate returns before I/O for required, numeric, pattern and length errors',()=>{
  let calls=0;
  const field=(props={})=>({type:'text',value:'',required:false,disabled:false,maxLength:40,min:'',max:'',step:'',pattern:'',getAttribute:()=>null,closest:()=>null,...props});

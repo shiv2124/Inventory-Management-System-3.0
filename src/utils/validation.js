@@ -18,23 +18,15 @@ export function validatePassword(newPassword, oldPassword = null) {
     return { isValid: false, message: 'Password is required.' };
   }
   if(newPassword.length>64)return {isValid:false,message:'Password must be 64 characters or fewer.'};
-  // Length constraint: At least 8 characters
-  if (newPassword.length < 8) {
-    return { isValid: false, message: 'Password must be at least 8 characters long.' };
-  }
-  // Must contain at least one letter
-  if (!/[a-zA-Z]/.test(newPassword)) {
-    return { isValid: false, message: 'Password must contain at least one letter.' };
-  }
-  // Must contain at least one number
-  if (!/\d/.test(newPassword)) {
-    return { isValid: false, message: 'Password must contain at least one number (0-9).' };
-  }
-  // Must contain at least one special character
   const specialCharRegex = /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/;
-  if (!specialCharRegex.test(newPassword)) {
-    return { isValid: false, message: 'Password must contain at least one special character (e.g. !@#$%&*).' };
-  }
+  const missing = [
+    [newPassword.length >= 8, 'at least 8 characters'],
+    [/[A-Z]/.test(newPassword), 'an uppercase letter'],
+    [/[a-z]/.test(newPassword), 'a lowercase letter'],
+    [/\d/.test(newPassword), 'a number (0–9)'],
+    [specialCharRegex.test(newPassword), 'a special character (e.g. !@#$%&*)'],
+  ].filter(([valid]) => !valid).map(([, requirement]) => requirement);
+  if (missing.length) return { isValid: false, message: `Password must include ${missing.join(', ')}.` };
   // Must NOT match the old/previous password
   if (oldPassword && newPassword === oldPassword) {
     return { isValid: false, message: 'New password cannot be the same as your current or previous password.' };

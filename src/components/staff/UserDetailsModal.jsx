@@ -7,19 +7,19 @@ import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import { SYSTEM_PERMISSIONS, expandPermissions } from '../../data/permissions';
 
 function formatJoinedDate(val) {
-  if (!val) return '2026-11-05';
+  if (!val) return 'Not recorded';
   if (typeof val === 'string') return val.split('T')[0];
   if (typeof val?.toDate === 'function') {
     try {
       return val.toDate().toISOString().split('T')[0];
     } catch {
-      return '2026-11-05';
+      return 'Not recorded';
     }
   }
   if (typeof val === 'object' && val?.seconds) {
     return new Date(val.seconds * 1000).toISOString().split('T')[0];
   }
-  return '2026-11-05';
+  return 'Not recorded';
 }
 
 export default function UserDetailsModal({
@@ -28,6 +28,7 @@ export default function UserDetailsModal({
   footerActions = null,
   role,
   isCurrentUser = false,
+  platformView = false,
   onClose,
 }) {
   const modalRef = useRef(null);
@@ -48,13 +49,13 @@ export default function UserDetailsModal({
   return (
     <ModalPortal onClose={onClose}>
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs select-none"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50"
       onClick={onClose}
     >
       <div
         ref={modalRef}
         onClick={(e) => e.stopPropagation()}
-        className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-100"
+        className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]"
       >
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/50 shrink-0">
@@ -109,13 +110,13 @@ export default function UserDetailsModal({
                 Store Branch
               </span>
               <span className="font-semibold text-slate-800">
-                {user.storeName || 'PulseStore Central'}
+                {user.storeName || 'Store not recorded'}
               </span>
             </div>
           </div>
 
           {/* Assigned Role Details */}
-          <div className="p-4 rounded-xl bg-blue-50/50 border border-blue-200">
+          <div className="staff-assigned-role p-4 rounded-xl bg-blue-50/50 border border-blue-200">
             <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
               <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
                 Assigned Role
@@ -128,12 +129,13 @@ export default function UserDetailsModal({
               </span>
             </div>
             <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
-              {role?.description || 'Permissions are inherited from this role.'}
+              {role?.description || (platformView ? 'Role assigned within this store.' : 'Permissions are inherited from this role.')}
             </p>
           </div>
 
           {/* Role Permissions */}
-          <div>
+          {platformView && !isStoreOwner && !Array.isArray(role?.permissions) && <p className="text-slate-500">Role permissions are unavailable.</p>}
+          {(!platformView || isStoreOwner || Array.isArray(role?.permissions)) && <div>
             <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block mb-2">
               Effective Permissions ({hasAllAccess ? SYSTEM_PERMISSIONS.length : resolvedPermissions.length})
             </span>
@@ -170,7 +172,7 @@ export default function UserDetailsModal({
                 })}
               </div>
             )}
-          </div>
+          </div>}
         </div>
 
         {/* Footer */}

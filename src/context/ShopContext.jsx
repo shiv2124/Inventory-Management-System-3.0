@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { writeBatch } from 'firebase/firestore';
-import { tracedSnapshot as onSnapshot, traceFirestore } from '../services/devRequestLog';
+import { onSnapshot, writeBatch } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { tenantDoc } from '../services/tenantFirestore';
 import { useAuth } from './AuthContext';
@@ -51,7 +50,7 @@ export function ShopProvider({ children }) {
       },
       updatedAt,
     });
-    await traceFirestore('BATCH', null, () => batch.commit());
+    await batch.commit();
   }
 
   return <ShopContext.Provider value={{ shop: uid && snapshot?.uid === uid ? snapshot.shop : DEFAULT_SHOP, loading: !!uid && snapshot?.uid !== uid, error, saveShop }}>{children}</ShopContext.Provider>;

@@ -152,7 +152,7 @@ function StoreShell() {
   }
 
   return (
-    <div className="app-shell flex h-screen bg-[#F8FAFC] overflow-hidden font-sans text-slate-900">
+    <div className="app-shell flex h-screen overflow-hidden font-sans text-slate-900">
       {/* Full-Height Left Sidebar */}
       <Sidebar
         onQuickAction={handleQuickAction}

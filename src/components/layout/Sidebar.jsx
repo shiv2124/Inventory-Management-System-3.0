@@ -295,9 +295,8 @@ export default function Sidebar({ onQuickAction, isCompact = false, setIsCompact
       <div
         onMouseDown={() => setIsResizing(true)}
         title="Drag to resize sidebar"
-        className={`absolute top-0 right-0 w-1 h-full cursor-col-resize transition-colors z-10 ${
-          isResizing ? 'bg-blue-500' : 'hover:bg-blue-400/50'
-        }`}
+        className="sidebar-resize-handle"
+        data-resizing={isResizing || undefined}
       />
     </aside>
   );

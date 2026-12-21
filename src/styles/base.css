@@ -8,3 +8,5 @@ html.modal-open, html.modal-open body,
 html.modal-open #root :is(.page-viewport, .overflow-y-auto, .overflow-auto) {
   overflow: hidden;
 }
+
+.app-shell { background: var(--page-background); color: var(--text-color); }

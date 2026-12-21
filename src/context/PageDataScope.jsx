@@ -38,6 +38,11 @@ const actions = {
   createPO: ['products', 'categories', 'suppliers', 'requisitions', 'orders', 'stock'],
 };
 
+// Directory screens use product identities for counts, not selling prices.
+const directoryPaths = new Set([
+  '/items/categories', '/items/departments', '/items/subcategories', '/items/brands',
+]);
+
 const ScopeContext = createContext(null);
 export function PageDataScope({ children }) {
   const { pathname } = useLocation();
@@ -50,6 +55,9 @@ export function PageDataScope({ children }) {
     }
     for (const action of openActions.split(',')) {
       for (const field of actions[action] || []) fields.add(field);
+    }
+    if ((fields.has('products') && !directoryPaths.has(pathname)) || fields.has('pricing') || openActions) {
+      fields.add('retailPrices');
     }
     return { needs: field => fields.has(field), pathname, setOpenActions, setNotificationsOpen };
   }, [pathname, openActions, notificationsOpen]);

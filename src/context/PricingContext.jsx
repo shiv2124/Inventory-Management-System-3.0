@@ -40,7 +40,7 @@ export function PricingProvider({ children }) {
       setState({...next});
     },error=>{next.error=`Pricing data could not load: ${error.message}`;setState({...next});}));
     if (needs('pricing') && (can('margin_view') || can('margin_manage'))) listen('margin_policies','policies',true);
-    if ((needs('products') || needs('pricing')) && can('selling_price_view')) listen('retail_prices','prices',true);
+    if (needs('retailPrices') && can('selling_price_view')) listen('retail_prices','prices',true);
     if (needs('pricing') && can('mrp_view') && ['pricing_view','stock_view','pricing_approve','margin_manage','margin_view','pos_billing'].some(can)) listen('batch_labels','batchLabels',true);
     if (needs('stock') && (can('margin_view') || can('margin_exceptions') || can('pricing_view') || can('stock_view') || can('pos_billing') || can('pricing_approve') || can('margin_manage') || currentUser.roleId === 'role_admin')) {
       subscriptions.push(watchStockInputs(

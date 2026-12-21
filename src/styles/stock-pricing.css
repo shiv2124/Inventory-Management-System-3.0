@@ -42,3 +42,36 @@
 
 .pricing-header-notice{margin:0 0 16px}.pricing-product-header{scroll-margin-top:90px}
 .date-picker-native{width:100%;min-width:0;height:40px}.date-picker-native.grn-expiry-date{width:min(20.5rem,100%)}
+
+/* Dark surfaces for stock and pricing screens and their dialogs. */
+:root[data-theme="dark"] :is(.stock-issues-dialog, .stock-details-drawer,
+.stock-availability-filter, .stock-notification-panel, .pricing-worklist-stat,
+.pricing-review-summary, .pricing-review-editor, .pricing-review-disclosure,
+.stock-details-modal, .price-change-dialog, .receipt-batch-card, .receipt-missing-dialog,
+.pricing-history-section, .pricing-policy-section) {
+  background: var(--surface-color); color: var(--text-color); border-color: var(--border-color);
+}
+:root[data-theme="dark"] :is(.stock-availability-filter strong, .stock-availability-bar,
+.stock-availability-cards > div, .receipt-batch-card > header, .receipt-batch-card table th,
+.price-change-amount, .receipt-batch-number) {
+  background: var(--raised-color); border-color: var(--border-color);
+}
+:root[data-theme="dark"] :is(.stock-details-modal h2, .price-change-dialog h2,
+.stock-physical-total strong, .stock-availability-cards strong, .stock-availability-legend strong,
+.info-grid dd, .stock-product-information h3, .pricing-policy-section h3,
+.pricing-history-section h3, .receipt-batches-heading h3, .receipt-batch-identity h4,
+.receipt-batch-total strong, .receipt-supplier, .price-change-amount strong,
+.price-impact-totals strong) { color: var(--text-color); }
+:root[data-theme="dark"] :is(.stock-subtext, .stock-details-drawer > footer > span,
+.stock-quantity-strip span, .stock-detail-tabs > button, .stock-notification-trigger,
+.stock-notification-panel header p, .stock-notification-panel > footer,
+.pricing-worklist-stat small, .pricing-review-summary dt, .pricing-review-summary dd > small,
+.stock-details-modal header p, .price-change-dialog header p, .stock-physical-total > span,
+.stock-availability-cards span, .info-grid dt, .receipt-batches-heading p, .receipt-meta,
+.receipt-batch-identity p, .receipt-batch-total > span, .receipt-batch-card table th,
+.price-change-amount div > span, .price-impact-totals span) { color: var(--muted-text-color); }
+:root[data-theme="dark"] :is(.stock-notification-trigger:hover, .stock-notification-trigger[aria-expanded=true],
+.pricing-worklist-stat[aria-pressed=true], .receipt-focused) { background: var(--primary-soft-color); color: #a9c3ff; }
+:root[data-theme="dark"] :is(.stock-details-modal > footer, .price-change-dialog > footer) {
+  background: var(--surface-color); border-color: var(--border-color);
+}
