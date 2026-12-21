@@ -17,6 +17,7 @@ import usePaginatedList from '../../hooks/usePaginatedList';
 import ModalPortal from '../ui/ModalPortal';
 import ThemeToggle from '../ui/ThemeToggle';
 import PlatformUserDirectory from './PlatformUserDirectory';
+import PlatformOverview from './PlatformOverview';
 import ReadOnlyStaffTable from '../staff/ReadOnlyStaffTable';
 import PageHeader from '../patterns/PageHeader';
 import DetailsList from '../ui/DetailsList';
@@ -407,21 +408,18 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
         <main className={`sa-main sa-page-${route}`}>
           <PageHeader title={route === 'users' ? 'User directory' : route === 'accounts' ? 'Store accounts' : route === 'onboarding' ? 'Add a store' : 'Overview'}
             subtitle={route === 'users' ? 'Review staff accounts across store accounts.' : route === 'accounts' ? 'Review customer accounts and contacts.' : route === 'onboarding' ? 'Set up a customer account and its first Store Admin login.' : 'Monitor platform activity and manage customer accounts.'}
-            actions={route === 'accounts' && <button type="button" className="button-primary" onClick={() => navigate('/platform/onboarding')}><Icon name="plus" /> Add store</button>} />
+            actions={['accounts', 'overview'].includes(route) && <button type="button" className="button-primary" onClick={() => navigate('/platform/onboarding')}><Icon name="plus" /> Add store</button>} />
 
           {error && <div ref={errorRef} className="sa-alert sa-alert-error" role="alert"><Icon name="alert" />{error}</div>}
           {notice && <div ref={noticeRef} className="sa-alert sa-alert-success" role="status"><Icon name="check-circle" />{notice}<button type="button" onClick={() => setNotice('')} aria-label="Dismiss"><Icon name="x" /></button></div>}
 
-          {route === 'overview' && <section className="sa-overview-welcome"><div><span className="sa-eyebrow">YOUR PLATFORM, AT A GLANCE</span><h2>Platform health</h2><p>Quickly check store and user activity.</p></div><span className="sa-admin-badge"><Icon name="shield" /> Super Admin</span></section>}
-          {route === 'overview' && <section className="sa-metrics" aria-label="Platform metrics">
-            <button type="button" className="sa-metric-card" onClick={() => { setStoreFilter('ACTIVE'); navigate('/platform/accounts'); }}><div className="sa-metric-icon indigo"><Icon name="building" /></div><div><span>Active stores</span><strong>{activeStores}</strong><small>{pausedStores ? `${pausedStores} paused` : 'Active store accounts'}</small></div></button>
-            <button type="button" className="sa-metric-card" onClick={() => navigate('/platform/users')}><div className="sa-metric-icon teal"><Icon name="users" /></div><div><span>Active user seats</span><strong>{activeUsers.length}</strong><small>Across all store accounts</small></div></button>
-          </section>}
+          {route === 'overview' && <PlatformOverview stores={stores} counts={counts} activeStores={activeStores} pausedStores={pausedStores}
+            activeUserCount={activeUsers.length} formatDate={formatDate} initials={initials}
+            onStores={() => { setStoreFilter('ALL'); navigate('/platform/accounts'); }}
+            onActiveStores={() => { setStoreFilter('ACTIVE'); navigate('/platform/accounts'); }}
+            onUsers={() => navigate('/platform/users')}
+            onOpen={(id, pointer) => { pointerOpenedStore.current = pointer; setSelectedStoreId(id); }} />}
           {route === 'users' && <PlatformUserDirectory users={directoryUsers} stores={stores} loading={!usersLoaded} error={usersError} />}
-          {route === 'overview' && <section className="sa-overview-actions">
-            <article className="sa-panel sa-overview-action"><span className="sa-metric-icon indigo"><Icon name="building" /></span><div><h2>Store accounts</h2><p>{stores.length} customer account{stores.length === 1 ? '' : 's'} managed on PulseStore.</p></div><button type="button" className="button-secondary" onClick={() => navigate('/platform/accounts')}>View accounts <span>→</span></button></article>
-            <article className="sa-panel sa-overview-action"><span className="sa-metric-icon teal"><Icon name="user-plus" /></span><div><h2>Add a store</h2><p>Create a store and its first Store Admin account.</p></div><button type="button" className="button-secondary" onClick={() => navigate('/platform/onboarding')}>Add a store <span>→</span></button></article>
-          </section>}
           {route === 'accounts' && <section className="sa-panel sa-accounts-panel">
               {route === 'accounts' && <div className="sa-table-tools"><SearchInput className="sa-search" label="Search store accounts" placeholder="Search stores or contacts..." value={queryText} onChange={event => setQueryText(event.target.value)} onClear={() => setQueryText('')} /><div className="sa-table-filters"><FilterSelect menuClassName="sa-dropdown-menu" label="Filter accounts by status" value={storeFilter} onChange={setStoreFilter} options={[{ value: 'ALL', label: 'All statuses' }, { value: 'ACTIVE', label: 'Active' }, { value: 'PAUSED', label: 'Paused' }]} /><SortSelect menuClassName="sa-dropdown-menu" list={accountList} /></div></div>}
               {accountList.total === 0 ? <div className="sa-empty"><span><Icon name="building" /></span><strong>{stores.length ? 'No matching accounts' : 'No store accounts yet'}</strong><p>{stores.length ? 'Try changing your search or status filter.' : 'Add your first customer account to start tracking store activity.'}</p>{!stores.length && <button type="button" onClick={() => navigate('/platform/onboarding')} className="sa-primary-button"><Icon name="plus" /> Add first store</button>}</div> : (

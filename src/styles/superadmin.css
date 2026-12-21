@@ -754,3 +754,66 @@ button.sa-metric-card {
 @media (max-width: 900px) {
   .sa-sidebar .sidebar-resize-handle { display: none; }
 }
+
+/* Platform overview */
+.sa-main.sa-page-overview { max-width: 1200px; }
+.sa-page-overview .sa-overview-welcome { margin: 0 0 1rem; }
+.sa-page-overview .sa-overview-welcome h2 { margin: 0; font-size: 20px; }
+.sa-page-overview .sa-overview-welcome p { font-size: 14px; }
+.sa-page-overview .sa-metrics { gap: 1rem; margin-bottom: 1.5rem; }
+.sa-page-overview button.sa-metric-card {
+  min-height: 7.5rem;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 1rem;
+}
+.sa-page-overview .sa-metric-card > div:last-child { display: block; }
+.sa-page-overview .sa-metric-card strong { margin: .2rem 0; font-size: 28px; }
+.sa-page-overview .sa-metric-card span { font-size: 15px; }
+.sa-page-overview .sa-metric-card small { font-size: 13px; }
+.sa-page-overview .sa-metric-card .sa-metric-icon { width: 2.75rem; height: 2.75rem; }
+.sa-overview-directory { overflow: hidden; }
+.sa-overview-directory-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.25rem;
+}
+.sa-overview-directory-heading h2 { margin: 0; font-size: 17px; font-weight: 650; }
+.sa-overview-directory-heading p, .sa-overview-store-name small, .sa-overview-seats {
+  color: var(--muted-text-color);
+  font-size: 13px;
+}
+.sa-overview-directory-heading p { margin: .3rem 0 0; }
+.sa-overview-store {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: .875rem;
+  padding: .875rem 1.25rem;
+  border: 0;
+  border-top: 1px solid var(--border-color);
+  background: var(--surface-color);
+  color: var(--text-color);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.sa-overview-store:hover { background: var(--raised-color); }
+.sa-overview-store:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+.sa-overview-store-name { flex: 1; min-width: 0; }
+.sa-overview-store-name strong, .sa-overview-store-name small { display: block; overflow-wrap: anywhere; }
+.sa-overview-store-name strong { font-size: 15px; }
+.sa-overview-store-name small { margin-top: .2rem; }
+.sa-overview-seats { margin-right: 1rem; }
+.sa-overview-empty { padding: 1.25rem; border-top: 1px solid var(--border-color); color: var(--muted-text-color); }
+@media (max-width: 650px) {
+  .sa-page-overview .sa-metrics { grid-template-columns: 1fr; gap: .625rem; }
+  .sa-page-overview button.sa-metric-card { min-height: 6rem; padding: .875rem; }
+  .sa-overview-directory-heading, .sa-overview-store { padding: .875rem; }
+  .sa-overview-seats { display: none; }
+}
