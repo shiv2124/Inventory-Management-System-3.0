@@ -114,27 +114,6 @@ npm run lint
 
 The optional `firebase:login` and `firebase:deploy` commands publish Firestore configuration. They are not required for ordinary frontend development. You can continue publishing rules manually in Firebase Console. Changing the local rules file alone does not change the live Firebase project.
 
-## Vercel deployment
-
-This is a Vite single-page app. Import the GitHub repository into Vercel, keep the build command as `npm run build`, and set the output directory to `dist`. `vercel.json` routes app paths back to `index.html` so React Router pages work after refresh.
-
-Add the following Environment Variables to the Vercel project for **Production and Preview**. Local development reads these from `.env`; never commit that file:
-
-```text
-VITE_FIREBASE_API_KEY
-VITE_FIREBASE_AUTH_DOMAIN
-VITE_FIREBASE_PROJECT_ID
-VITE_FIREBASE_STORAGE_BUCKET
-VITE_FIREBASE_MESSAGING_SENDER_ID
-VITE_FIREBASE_APP_ID
-```
-
-Redeploy after changing environment variables. Vite embeds `VITE_*` values into the browser bundle, so these are public Firebase client configuration, not server-side secrets. Firestore Security Rules and Firebase Authentication must protect the data. Never put service-account credentials, private API secrets, or email-provider secrets in a `VITE_*` variable.
-
-After deploying, add the production `vercel.app` hostname under Firebase Console → Authentication → Settings → Authorized domains if it is not already listed. Firebase Authentication will otherwise reject sign-ins from that host.
-
-Vercel hosts the frontend only. Firebase remains the database/auth service. The optional Firebase Cloud Functions in `functions/` must be deployed separately with Firebase CLI if you use those backend features; Vercel does not deploy them.
-
 ## Where application data lives
 
 React context and component state keep the currently loaded, permission-scoped records in browser memory (the JavaScript heap). They disappear when the page is closed or refreshed and are fetched again from Firestore. This app does not enable Firestore's persistent offline cache. Firebase Authentication uses browser-session persistence, which remembers the sign-in for that browser session; it does not store the inventory itself. Firestore is the durable source of truth, and Security Rules authorize each read and write independently.
@@ -303,13 +282,19 @@ Categories, Subcategories and Brands reuse SearchInput, FilterSelect, SortSelect
 
 
 
-## Firebase setup for this 2.0 experiment
+## Running locally on Windows
 
-This checkout must use its own Firebase project. The old project ID has been removed from the frontend config and deploy scripts so this copy cannot silently connect to the working project. Firebase credentials are loaded only from a local `.env` file copied from `.env.example`; that file is ignored by Git. Create the separate Firebase project first, enable Email/Password Authentication, create the default Cloud Firestore database, then fill in the web app config values. Do not link billing if you intend to stay on Spark.
+Open the project folder in VS Code and create a new terminal. Run `npm run dev`. The workspace terminal settings put the project launcher first on PATH, and the launcher uses npm in this project's `node_modules`. Node.js must be available on PATH.
 
-Use `firebase login`, then select the new project with `firebase use --add` before running `npm run firebase:deploy`. Verify the selected project ID in the Firebase Console before deploying rules or indexes. This deploy command publishes only Firestore rules and indexes; Cloud Functions are not part of the Spark setup.
+For an existing PowerShell terminal, run `$env:Path = "$($PWD.Path);$env:Path"` once to apply the same setting. You can also run `.\npm.cmd run dev` directly.
 
-The 2.0 Firebase project is `inventory-management-sys-cf615`. Business data is routed into `stores/{storeId}/...`; account profiles and minimal store-membership counts stay in root metadata collections. Firestore Rules and indexes have been deployed to the 2.0 project. The first Super Admin profile must be bootstrapped in Firebase Console; see [docs/MULTI_STORE_SETUP.md](docs/MULTI_STORE_SETUP.md) for exact steps. Do not import a working-project backup until its records are assigned to the correct store.
+For a fresh checkout, install the dependencies first with a working npm installation using `npm install`. The local launcher becomes available after `node_modules/npm` is installed.
+
+## Firebase setup for this 3.0 project
+
+This checkout has no Firebase project selected. The project alias and local Firebase credentials were removed so it cannot silently connect to the earlier 2.0 project. After creating the dedicated 3.0 Firebase project, enable the required Authentication providers, create Firestore, and copy its web app settings into a local `.env` based on `.env.example` (ignored by Git). Do not deploy until the Firebase CLI is explicitly pointed at the new 3.0 project and its ID is verified in the console.
+
+`npm run firebase:deploy` publishes this checkout's Firestore rules and indexes to the currently selected Firebase CLI project. The included rules and Cloud Functions still need to be reviewed and configured for the new project before deployment. Keep the 2.0 project and account untouched.
 ### Implemented Sales behavior
 
 

@@ -46,8 +46,7 @@ service cloud.firestore {
     }
 
     function isProfileActive(p) {
-      return (('roleId' in p) && p.roleId == 'role_admin') ||
-             p.get('isActive', p.get('isActive ', false)) == true;
+      return p.get('isActive', p.get('isActive ', false)) == true;
     }
 
     function isActiveStaff() {
@@ -66,18 +65,18 @@ service cloud.firestore {
       // document in an atomic checkout. A missing store document fails closed
       // when its status is read; explicit isActive is authoritative for staff.
       return signedIn() && profile.get('accountType', '') != 'SUPER_ADMIN'
-        && (profile.get('roleId', '') == 'role_admin' || profile.get('isActive', false) == true)
+        && isProfileActive(profile)
         && ownStore is string && ownStore.size() > 0 && ownStore == storeId
         && get(storeDocumentPath(ownStore)).data.get('status', 'ACTIVE') == 'ACTIVE';
     }
 
     function isOwnerProfile(p) {
-      return ('roleId' in p) && p.roleId == 'role_admin';
+      return isProfileActive(p) && ('roleId' in p) && p.roleId == 'role_admin';
     }
 
     function isOwner() {
       let profile = myProfile();
-      return signedIn() && profile.get('roleId', '') == 'role_admin';
+      return signedIn() && isProfileActive(profile) && profile.get('roleId', '') == 'role_admin';
     }
 
     function rolePath(rId) {
@@ -154,7 +153,7 @@ service cloud.firestore {
       let ownStore = profile.get('storeId', '');
       let role = profile.get('roleId', '');
       return signedIn() && profile.get('accountType', '') != 'SUPER_ADMIN'
-        && (role == 'role_admin' || profile.get('isActive', false) == true)
+        && isProfileActive(profile)
         && ownStore is string && ownStore.size() > 0 && ownStore == storeId
         && get(storeDocumentPath(ownStore)).data.get('status', 'ACTIVE') == 'ACTIVE'
         && (role == 'role_admin' || roleHasAnyPermission(get(/databases/$(database)/documents/stores/$(ownStore)/roles/$(role)).data.get('permissions', []), required));
@@ -509,7 +508,8 @@ service cloud.firestore {
         && movement.userId == request.auth.uid
         && movement.deltaQuantity == request.resource.data.stockQuantity - resource.data.stockQuantity
         && movement.balanceAfter == request.resource.data.stockQuantity
-        && movement.type in ['ADJUST_ADD', 'ADJUST_DEDUCT'];
+        && ((movement.type == 'ADJUST_ADD' && movement.deltaQuantity > 0)
+          || (movement.type == 'ADJUST_DEDUCT' && movement.deltaQuantity < 0));
     }
     function ownerProductBounds() {
       return request.resource.data.get('name','').size() > 0 && request.resource.data.name.size() <= 100
@@ -1759,10 +1759,12 @@ service cloud.firestore {
     function approvalAt(id,d,i) { return i >= d.changedLayerIds.size() || validLayerApproval(id,d.changedLayerIds[i],d.layers[d.changedLayerIds[i]]); }
     match /stores/{storeId}/pricing_rule_bindings/{id} {
       allow read: if storeAccess(storeId) && (hasAnyPerm(['margin_view','margin_manage']));
-      allow create,update: if storeAccess(storeId) && (can('margin_manage') || (pricingAuthority()
+      allow create,update: if storeAccess(storeId) && (pricingAuthority()
+        && request.resource.data.keys().hasOnly(['scope','minimum','version','categoryId'])
         && request.resource.data.scope == effectiveScope(id)
         && request.resource.data.minimum == configuredMinimum(request.resource.data.scope)
-        && request.resource.data.categoryId == get(/databases/$(database)/documents/stores/$(myStoreId())/products/$(id)).data.categoryId));
+        && request.resource.data.version == request.resource.data.scope + ':' + get(/databases/$(database)/documents/stores/$(myStoreId())/margin_policy_versions/$(request.resource.data.scope)).data.version
+        && request.resource.data.categoryId == get(/databases/$(database)/documents/stores/$(myStoreId())/products/$(id)).data.categoryId);
       allow delete: if storeAccess(storeId) && (false);
     }
     match /stores/{storeId}/stock_approvals/{id} {
@@ -1870,6 +1872,8 @@ service cloud.firestore {
       return a.quantity is number && a.quantity > 0 && approval.status == 'READY' && approval.batchId == a.batchId
         && approval.priceVersion == guard.priceVersion && approval.epoch == guard.epoch
         && request.time.toMillis() <= approval.expiresAt
+        && (!approval.get('exception', false) || (approval.get('validUntil', '') != ''
+          && request.time.toMillis() <= expiryMillis({'expiryDate': approval.validUntil})))
         && line.totalPaise*1000 >= approval.minimumSalePricePaise*line.quantityMilli;
     }
     function allocationAt(line,i,guard) { return i >= line.batchAllocations.size() || validAllocation(line.productId,line.batchAllocations[i],line,guard); }

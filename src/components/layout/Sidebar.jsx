@@ -1,5 +1,5 @@
 import {isProductPricingPath} from '../../config/pricingNavigation';
-import {canViewPricing,pricingAttentionCount} from '../../services/pricingView';
+import {canViewPricing} from '../../services/pricingView';
 import BrandLogo from '../ui/BrandLogo';
 import Icon from '../ui/Icon';
 // src/components/layout/Sidebar.jsx
@@ -12,7 +12,7 @@ import { SIDEBAR_NAV, isItemVisible } from '../../config/pages';
 export default function Sidebar({ onQuickAction, isCompact = false, setIsCompact, resetWidthKey = 0 }) {
   const { can, isAdmin } = useAuth();
   const {
-    products,
+    pricingBadgeCount,
     pendingApprovalsCount,
     pendingPRCount,
     pendingPOCount
@@ -113,7 +113,7 @@ export default function Sidebar({ onQuickAction, isCompact = false, setIsCompact
   }
 
   function getBadgeCount(id) {
-    if(id==='products'&&canViewPricing(can))return pricingAttentionCount(products)||null;
+    if(id==='products'&&canViewPricing(can))return pricingBadgeCount||null;
     if (id === 'approvals' && pendingApprovalsCount > 0) return pendingApprovalsCount;
     if (id === 'requisitions' && pendingPRCount > 0 && can('pr_approve')) return pendingPRCount;
     if (id === 'purchase_orders' && pendingPOCount > 0 && can('po_approve')) return pendingPOCount;

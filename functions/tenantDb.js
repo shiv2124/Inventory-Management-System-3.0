@@ -21,7 +21,7 @@ export async function databaseForStaff(db, uid) {
   const profile = await db.doc(`users/${uid}`).get();
   if (!profile.exists) throw Object.assign(new Error('Staff profile is missing.'), { code: 'permission-denied' });
   const data = profile.data();
-  const active = data.roleId === 'role_admin' || data.isActive === true || data['isActive '] === true;
+  const active = (data.isActive ?? data['isActive ']) === true;
   const storeId = data.storeId;
   if (data.accountType === 'SUPER_ADMIN' || !active || typeof storeId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(storeId)) {
     throw Object.assign(new Error('Active store membership is required.'), { code: 'permission-denied' });

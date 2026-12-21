@@ -20,7 +20,7 @@ async function actorFor(tx, db, uid) {
   const profile = await tx.get(db.doc(`users/${uid}`));
   if (!profile.exists) fail('Staff profile is missing.', 'permission-denied');
   const actor = { ...profile.data(), uid };
-  if (actor.roleId !== 'role_admin' && (actor.isActive === false || !(actor.isActive === true || actor['isActive '] === true))) fail('Staff account is inactive.', 'permission-denied');
+  if ((actor.isActive ?? actor['isActive ']) !== true) fail('Staff account is inactive.', 'permission-denied');
   const role = await tx.get(db.doc(`roles/${id(actor.roleId)}`));
   actor.permissions = role.exists && Array.isArray(role.data().permissions) ? role.data().permissions : [];
   return actor;

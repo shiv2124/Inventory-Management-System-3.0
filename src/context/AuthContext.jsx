@@ -17,13 +17,14 @@ import {
 } from 'firebase/auth';
 import { 
   doc as firestoreDoc,
-  getDoc, 
+  getDoc as sdkGetDoc,
   collection as firestoreCollection, 
   query,
   where,
-  onSnapshot,
   writeBatch
 } from 'firebase/firestore';
+import { tracedSnapshot as onSnapshot, traceFirestore } from '../services/devRequestLog';
+const getDoc = ref => traceFirestore('GET', ref, () => sdkGetDoc(ref));
 import { INITIAL_ROLES } from '../data/initialData';
 import { saveDocument, removeDocument } from '../services/firestoreService';
 import { expandPermissions } from '../data/permissions';
@@ -32,10 +33,14 @@ import { clearTenantProfile, getActiveStoreId, setTenantProfile, tenantCollectio
 const AuthContext = createContext();
 const googleProvider = new GoogleAuthProvider();
 let pendingGoogleLink = null;
+const profileIsActive = profile => profile.accountType === 'SUPER_ADMIN'
+  ? profile.isActive === undefined || profile.isActive === true
+  : (profile.isActive ?? profile['isActive ']) === true;
 
 export function AuthProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(null);
   const [roles, setRoles] = useState(INITIAL_ROLES);
+  const [verifiedRole, setVerifiedRole] = useState(null);
   const [users, setUsers] = useState([]);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState('');
@@ -53,6 +58,7 @@ export function AuthProvider({ children }) {
       }
 
       if (!firebaseUser) {
+        setVerifiedRole(null);
         clearTenantProfile();
         setCurrentUser(null);
         setRoles(INITIAL_ROLES);
@@ -65,7 +71,10 @@ export function AuthProvider({ children }) {
       const userDocRef = tenantDoc(db, 'users', firebaseUser.uid);
       unsubscribeProfile = onSnapshot(
         userDocRef,
+        { includeMetadataChanges: true },
         async (userSnap) => {
+          // Wait for the server before trusting an identity or its role.
+          if (userSnap.metadata.fromCache || userSnap.metadata.hasPendingWrites) return;
           if (!userSnap.exists()) {
             console.warn('User has auth credentials but no profile in Firestore. Signing out.');
             setAuthError('Unable to sign in. Check your account or contact your administrator.');
@@ -81,13 +90,7 @@ export function AuthProvider({ children }) {
           const profileData = userSnap.data();
           setTenantProfile(profileData);
 
-          // Check if the account is deactivated (Super Admin is always active)
-          const isUserActive =
-            profileData.accountType === 'SUPER_ADMIN' || profileData.roleId === 'role_admin' ||
-            (profileData.isActive !== false &&
-              (profileData.isActive === true ||
-                profileData['isActive '] === true ||
-                profileData.status === 'ACTIVE'));
+          const isUserActive = profileIsActive(profileData);
 
           if (!isUserActive) {
             console.warn('Account is deactivated. Signing out.');
@@ -127,9 +130,6 @@ export function AuthProvider({ children }) {
             email: firebaseUser.email,
             ...profileData
           });
-          if (profileData.roleId === 'role_admin') {
-            setAuthLoading(false);
-          }
         },
         (err) => {
           clearTenantProfile();
@@ -154,11 +154,13 @@ export function AuthProvider({ children }) {
   // ==========================================
   useEffect(() => {
     if (!currentUser) {
+      setVerifiedRole(null);
       setUsers([]);
       return;
     }
 
     if (currentUser.accountType === 'SUPER_ADMIN') {
+      setVerifiedRole(null);
       setRoles([]);
       setUsers([]);
       setAuthLoading(false);
@@ -172,13 +174,17 @@ export function AuthProvider({ children }) {
     const ownRoleRef = tenantDoc(db, 'roles', currentUser.roleId || 'none');
     const unsubOwnRole = onSnapshot(
       ownRoleRef,
+      { includeMetadataChanges: true },
       (snap) => {
+        if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
         if (!snap.exists()) {
+          setVerifiedRole(null);
           setRoles(INITIAL_ROLES);
           setAuthLoading(false);
           return;
         }
         const ownRole = { id: snap.id, ...snap.data() };
+        setVerifiedRole({ uid: currentUser.uid, roleId: ownRole.id, permissions: expandPermissions(ownRole.permissions || []) });
         const ownPerms = expandPermissions(ownRole.permissions || []);
         const canReadAllRoles =
           isOwner || ['roles_manage', 'users_manage', 'approve_roles', 'approve_staff'].some((p) => ownPerms.includes(p));
@@ -232,6 +238,7 @@ export function AuthProvider({ children }) {
         setAuthLoading(false);
       },
       (error) => {
+        setVerifiedRole(null);
         console.warn('Own role listener error:', error.message);
         setAuthLoading(false);
       }
@@ -266,13 +273,7 @@ export function AuthProvider({ children }) {
         return { success: false, message: msg };
       }
       const data = userSnap.data();
-      // Super Admin is always active; for staff, deactivated isActive === false always blocks login
-      const isUserActive =
-        data.accountType === 'SUPER_ADMIN' || data.roleId === 'role_admin' ||
-        (data.isActive !== false &&
-          (data.isActive === true ||
-            data['isActive '] === true ||
-            data.status === 'ACTIVE'));
+      const isUserActive = profileIsActive(data);
 
       if (!isUserActive) {
         const msg = 'Account unavailable. Contact your administrator.';
@@ -353,8 +354,7 @@ export function AuthProvider({ children }) {
       }
 
       const data = userSnap.data();
-      const isUserActive = data.accountType === 'SUPER_ADMIN' || data.roleId === 'role_admin' ||
-        (data.isActive !== false && (data.isActive === true || data['isActive '] === true || data.status === 'ACTIVE'));
+      const isUserActive = profileIsActive(data);
       if (!isUserActive) {
         const msg = 'Account unavailable. Contact your administrator.';
         setAuthError(msg);
@@ -678,18 +678,14 @@ export function AuthProvider({ children }) {
     if (!currentUser) return false;
     if (currentUser.accountType === 'SUPER_ADMIN') return false;
     // Store Owner (Super Admin) is automatically granted ALL permissions
-    if (currentUser.roleId === 'role_admin') return true;
-
-    const userRole = roles.find(r => r.id === currentUser.roleId);
-    if (!userRole || !Array.isArray(userRole.permissions)) return false;
-
-    const effective = expandPermissions(userRole.permissions);
-    return effective.includes(permissionId);
+    if (verifiedRole?.uid !== currentUser.uid || verifiedRole.roleId !== currentUser.roleId) return false;
+    return currentUser.roleId === 'role_admin' || verifiedRole.permissions.includes(permissionId);
   }
 
-  const ownRole = currentUser ? roles.find(r => r.id === currentUser.roleId) : null;
+  const ownRole = verifiedRole?.uid === currentUser?.uid && verifiedRole?.roleId === currentUser?.roleId ? verifiedRole : null;
   const ownPermKey = !currentUser
     ? ''
+    : !ownRole ? ''
     : currentUser.roleId === 'role_admin'
     ? 'OWNER'
     : expandPermissions(ownRole?.permissions || []).sort().join(',');
@@ -850,7 +846,7 @@ export function AuthProvider({ children }) {
     deleteUser,
     can,
     hasPermission: can,
-    isAdmin: currentUser?.roleId === 'role_admin'
+    isAdmin: currentUser?.roleId === 'role_admin' && verifiedRole?.uid === currentUser?.uid
   };
 
   return (

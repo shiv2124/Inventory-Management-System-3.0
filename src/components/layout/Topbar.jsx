@@ -38,7 +38,7 @@ export default function Topbar({ onQuickAction, isSidebarCompact = false, onTogg
 
   // Look up current user's actual role name (e.g. Senior Manager, Senior Cashier)
   const userRoleName = isAdmin 
-    ? 'Super Admin' 
+    ? 'Store Admin'
     : roles?.find(r => r.id === currentUser?.roleId)?.name || 'Store Staff';
 
   // Close dropdown when pressing 'Escape'

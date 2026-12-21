@@ -1,31 +1,19 @@
 import { PRICING_PATH } from './config/pricingNavigation';
-import PriceManagement from './components/products/PriceManagement';
 import { PricingProvider } from './context/PricingContext';
+import { PageDataScope, usePageDataScope } from './context/PageDataScope';
 import Icon from './components/ui/Icon';
 // src/App.jsx
 import useTabBoundary from './hooks/useTabBoundary';
-import { useState, useEffect } from 'react';
+import { lazy, Suspense, useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SalesProvider } from './context/SalesContext';
-import POSRegister from './components/sales/POSRegister';
-import SalesHistory from './components/sales/SalesHistory';
-import RegisterSessions from './components/sales/RegisterSessions';
-import SalesReports from './components/sales/SalesReports';
 import { DataProvider } from './context/DataContext';
 import { ShopProvider } from './context/ShopContext';
-import ShopSettings from './components/settings/ShopSettings';
 import { ALL_PAGES, isItemVisible } from './config/pages';
 import Sidebar from './components/layout/Sidebar';
 import Topbar from './components/layout/Topbar';
 import Login from './components/auth/Login';
-import RoleDashboard from './components/dashboard/RoleDashboard';
-import ProductsCatalog from './components/products/ProductsCatalog';
-import InventoryPages from './components/products/InventoryPages';
-import StockOverview from './components/products/StockOverview';
-import PurchasesDashboard from './components/purchases/PurchasesDashboard';
-import ApprovalsQueue from './components/approvals/ApprovalsQueue';
-import StaffRoles from './components/staff/StaffRoles';
 import AddUserModal from './components/staff/AddUserModal';
 import AddRoleModal from './components/staff/AddRoleModal';
 import AddProductModal from './components/products/AddProductModal';
@@ -37,6 +25,21 @@ import CreatePRModal from './components/purchases/CreatePRModal';
 import CreatePOModal from './components/purchases/CreatePOModal';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import SuperAdminDashboard from './components/superadmin/SuperAdminDashboard';
+
+// Download each workspace screen when it is first opened.
+const RoleDashboard = lazy(() => import('./components/dashboard/RoleDashboard'));
+const ProductsCatalog = lazy(() => import('./components/products/ProductsCatalog'));
+const PriceManagement = lazy(() => import('./components/products/PriceManagement'));
+const InventoryPages = lazy(() => import('./components/products/InventoryPages'));
+const StockOverview = lazy(() => import('./components/products/StockOverview'));
+const PurchasesDashboard = lazy(() => import('./components/purchases/PurchasesDashboard'));
+const POSRegister = lazy(() => import('./components/sales/POSRegister'));
+const SalesHistory = lazy(() => import('./components/sales/SalesHistory'));
+const RegisterSessions = lazy(() => import('./components/sales/RegisterSessions'));
+const SalesReports = lazy(() => import('./components/sales/SalesReports'));
+const ApprovalsQueue = lazy(() => import('./components/approvals/ApprovalsQueue'));
+const StaffRoles = lazy(() => import('./components/staff/StaffRoles'));
+const ShopSettings = lazy(() => import('./components/settings/ShopSettings'));
 
 function LegacyPricingRedirect(){const location=useLocation();return <Navigate replace to={{pathname:PRICING_PATH,search:location.search}}/>;}
 
@@ -68,6 +71,7 @@ function ProtectedPage({ pageId, children }) {
 }
 
 function StoreShell() {
+  const { setOpenActions } = usePageDataScope();
   const { currentUser, authLoading, isSuperAdmin, logout } = useAuth();
   const navigate = useNavigate();
 
@@ -101,6 +105,15 @@ function StoreShell() {
   const [isAdjustStockOpen, setIsAdjustStockOpen] = useState(false);
   const [isCreatePROpen, setIsCreatePROpen] = useState(false);
   const [isCreatePOOpen, setIsCreatePOOpen] = useState(false);
+  useEffect(() => {
+    setOpenActions([
+      isAddUserOpen && 'addUser', isAddRoleOpen && 'addRole',
+      isAddProductOpen && 'addProduct', (isAddDeptOpen || isAddSubCatOpen) && 'addCategory',
+      isAddBrandOpen && 'addBrand', isAddSupplierOpen && 'addSupplier',
+      isAdjustStockOpen && 'adjustStock', isCreatePROpen && 'createPR', isCreatePOOpen && 'createPO'
+    ].filter(Boolean).join(','));
+    return () => setOpenActions('');
+  }, [setOpenActions, isAddUserOpen, isAddRoleOpen, isAddProductOpen, isAddDeptOpen, isAddSubCatOpen, isAddBrandOpen, isAddSupplierOpen, isAdjustStockOpen, isCreatePROpen, isCreatePOOpen]);
 
   if (authLoading) {
     return (
@@ -161,6 +174,7 @@ function StoreShell() {
 
         <main className="page-viewport">
           <div className="page-viewport-inner">
+            <Suspense fallback={<div role="status" className="p-4">Loading page…</div>}>
             <Routes>
               {/* Home */}
               <Route path="/" element={<RoleDashboard />} />
@@ -331,6 +345,7 @@ function StoreShell() {
               {/* Fallback */}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            </Suspense>
           </div>
         </main>
       </div>
@@ -369,13 +384,13 @@ export default function App() {
   return (
     <ErrorBoundary onReset={() => window.location.reload()}>
       <BrowserRouter>
-        <AuthProvider>
+        <PageDataScope><AuthProvider>
           <PricingProvider><ShopProvider>
           <DataProvider>
             <SalesProvider><StoreShell /></SalesProvider>
           </DataProvider>
           </ShopProvider></PricingProvider>
-        </AuthProvider>
+        </AuthProvider></PageDataScope>
       </BrowserRouter>
     </ErrorBoundary>
   );

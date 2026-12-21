@@ -6,12 +6,12 @@ import {
   deleteDoc, 
   getDoc,
   runTransaction,
-  onSnapshot,
   query,
   where
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { tenantCollection, tenantDoc, getActiveStoreId } from './tenantFirestore';
+import { subscribeShared } from './sharedFirestoreListener';
 
 /**
  * Listen to real-time updates on a Firestore collection.
@@ -29,7 +29,7 @@ export function subscribeToCollection(collectionName, onUpdate, onError, constra
       ? [where('storeId', '==', getActiveStoreId()), ...constraints]
       : constraints;
     const targetRef = scopedConstraints.length > 0 ? query(colRef, ...scopedConstraints) : colRef;
-    return onSnapshot(
+    return subscribeShared(
       targetRef,
       (snapshot) => {
         const items = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));

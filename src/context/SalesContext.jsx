@@ -1,44 +1,52 @@
 import { useEffect, useState } from 'react';
-import { onSnapshot, query, where } from 'firebase/firestore';
+import { query, where } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
 import { createSparkGateway } from '../services/sparkGateway';
 import { useAuth } from './AuthContext';
 import { SalesContext } from '../hooks/useSales';
 import { tenantCollection } from '../services/tenantFirestore';
+import { usePageDataScope } from './PageDataScope';
+import { subscribeShared } from '../services/sharedFirestoreListener';
 
 const invokeSpark=createSparkGateway(db,()=>auth.currentUser?.uid);
 const callSales=values=>invokeSpark(values,'sales');
 export function SalesProvider({ children }) {
+  const { needs, pathname } = usePageDataScope();
   const { currentUser, ownPermKey } = useAuth();
   const uid = currentUser?.uid || currentUser?.id;
   const [snapshot, setSnapshot] = useState({ uid: null, key: '', sales: [], refunds: [], sessions: [], heldCarts: [], cashMovements: [] });
   const [error, setError] = useState('');
   useEffect(() => {
-    if (!uid) return;
+    if (!uid || !ownPermKey || (!needs('sales') && pathname !== '/')) return;
     const permissions = new Set(ownPermKey.split(','));
     const can = permission => ownPermKey === 'OWNER' || permissions.has(permission);
     const unsubs = [];
     const current = { uid, key: ownPermKey, sales: [], refunds: [], sessions: [], heldCarts: [], cashMovements: [] };
     function listen(name, key, constraints = []) {
-      unsubs.push(onSnapshot(query(tenantCollection(db, name), ...constraints), snap => {
+      unsubs.push(subscribeShared(query(tenantCollection(db, name), ...constraints), snap => {
         current[key] = snap.docs.map(d => {const value={...d.data(),id:d.id};return key==='sales'&&value.productIds&&value.lineByProduct?{...value,lines:value.productIds.map(id=>value.lineByProduct[id])}:value;});
         setSnapshot({ ...current });
       }, failure => setError(`Sales data could not be loaded: ${failure.message} Publish the current firestore.rules in Firebase Console.`)));
     }
     const own = [where('cashierUid', '==', uid)];
+    // Home shows today's totals only. Midnight is in the store's time zone.
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const todayStart = new Date(today + 'T00:00:00+05:30').toISOString();
+    const todayEnd = new Date(Date.parse(todayStart) + 86400000).toISOString();
+    const period = pathname === '/' ? [where('createdAt', '>=', todayStart), where('createdAt', '<', todayEnd)] : [];
     const allSales = can('sales_view') || can('reports_view');
     const allRegisters = can('register_manage') || can('reports_view');
     if (can('selling_price_view') && (allSales || can('pos_billing'))) {
-      listen('sales', 'sales', allSales ? [] : own);
-      listen('sales_refunds', 'refunds', allSales ? [] : own);
+      listen('sales', 'sales', [...(allSales ? [] : own), ...period]);
+      listen('sales_refunds', 'refunds', [...(allSales ? [] : own), ...period]);
     }
-    if (can('pos_billing') || allRegisters) {
+    if (needs('sales') && (can('pos_billing') || allRegisters)) {
       listen('register_sessions', 'sessions', allRegisters ? [] : own);
       listen('register_movements', 'cashMovements', allRegisters ? [] : own);
     }
-    if (can('selling_price_view') && can('pos_billing')) listen('held_carts', 'heldCarts', own);
+    if (pathname === '/sales/pos' && can('selling_price_view') && can('pos_billing')) listen('held_carts', 'heldCarts', own);
     return () => unsubs.forEach(unsubscribe => unsubscribe());
-  }, [uid, ownPermKey]); // Permission changes replace every subscription.
+  }, [uid, ownPermKey, needs, pathname]); // Replace subscriptions when the page or permissions change.
 
   async function perform(action, values, operationId = crypto.randomUUID()) {
     setError('');

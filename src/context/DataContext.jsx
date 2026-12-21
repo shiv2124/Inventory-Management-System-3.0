@@ -13,6 +13,7 @@ import {
   deleteField,
   increment,
   orderBy,
+  limit,
   where
 } from 'firebase/firestore';
 import { db, auth } from '../config/firebase';
@@ -31,6 +32,7 @@ import { supplierProductIds } from '../utils/supplierProducts';
 import { productPriceErrors, purchasePriceIssue } from '../utils/productPricing';
 import { reservePR } from '../utils/prAllocation';
 import { tenantCollection, tenantDoc } from '../services/tenantFirestore';
+import { usePageDataScope } from './PageDataScope';
 
 const DataContext = createContext();
 
@@ -51,6 +53,7 @@ async function nextSequentialNumber(counterId, prefix) {
 }
 
 export function DataProvider({ children }) {
+  const { needs, pathname } = usePageDataScope();
   const { prices: approvedRetailPrices, stockInputs } = usePricing();
   const { currentUser, hasPermission, users, roles, ownPermKey } = useAuth();
 
@@ -77,7 +80,7 @@ export function DataProvider({ children }) {
   // REAL-TIME FIRESTORE SUBSCRIPTIONS (Per Permission)
   // ==========================================
   useEffect(() => {
-    if (!currentUser) {
+    if (!currentUser || !ownPermKey) {
       setCategories([]);
       setBrands([]);
       setRawProducts([]);
@@ -175,6 +178,14 @@ export function DataProvider({ children }) {
         'roles_manage'
       ].some(hasPermission)
     };
+    for (const field of ['categories', 'brands', 'products', 'productCosts', 'suppliers', 'requisitions', 'orders', 'receipts', 'movements']) {
+      want[field] = want[field] && needs(field);
+    }
+    // Keep only pending work live for sidebar badges when its screen is closed.
+    const badgePR = !needs('requisitions') && hasPermission('pr_approve');
+    const badgePO = !needs('orders') && hasPermission('po_approve');
+    const pendingOnly = [where('status', '==', 'PENDING_APPROVAL')];
+    const approvalFilter = needs('approvals') ? [] : [where('status', '==', 'PENDING')];
 
     const allowedApprovalTypes = [];
     if (!isOwner) {
@@ -213,7 +224,7 @@ export function DataProvider({ children }) {
     }
 
     if (isOwner) {
-      unsubs.push(subscribeToCollection('approvals', live => setApprovals(live || [])));
+      unsubs.push(subscribeToCollection('approvals', live => setApprovals(live || []), null, approvalFilter));
     } else if (allowedApprovalTypes.length > 0 || (want.ownApprovals && uid)) {
       let typeDocs = [];
       let ownDocs = [];
@@ -241,7 +252,7 @@ export function DataProvider({ children }) {
               syncApprovals();
             },
             null,
-            [where('type', 'in', allowedApprovalTypes)]
+            [where('type', 'in', allowedApprovalTypes), ...approvalFilter]
           )
         );
       }
@@ -254,7 +265,7 @@ export function DataProvider({ children }) {
               syncApprovals();
             },
             null,
-            [where('submittedByUid', '==', uid)]
+            [where('submittedByUid', '==', uid), ...approvalFilter]
           )
         );
       }
@@ -268,12 +279,12 @@ export function DataProvider({ children }) {
       setSuppliers([]);
     }
 
-    if (want.requisitions) {
+    if (want.requisitions || badgePR) {
       unsubs.push(
         subscribeToCollection('purchase_requisitions', live => {
           const sorted = (live || []).sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
           setPurchaseRequisitions(sorted);
-        })
+        }, null, pathname === '/' ? [where('status', 'in', ['PENDING_APPROVAL', 'APPROVED', 'PARTIALLY_APPROVED', 'PO_CREATED'])] : want.requisitions ? [] : pendingOnly)
       );
     } else {
       setPurchaseRequisitions([]);
@@ -285,24 +296,24 @@ export function DataProvider({ children }) {
     let publicOrders=[], privateOrders=[], receipts=[], receiptMRP=[];
     const syncOrders = () => setPurchaseOrders(redactFinancial(joinReceivingOrders(publicOrders,privateOrders).filter(order => !canReadOpenDeliveries || ['ORDERED','PARTIALLY_RECEIVED'].includes(order.status)),actor));
     const syncReceipts = () => setGoodsReceipts(redactFinancial(joinReceiptMRP(receipts,receiptMRP),actor));
-    if (want.orders) {
-      unsubs.push(subscribeToCollection('purchase_order_receiving', live => { publicOrders=live || [];syncOrders(); }));
+    if (want.orders || badgePO) {
+      unsubs.push(subscribeToCollection('purchase_order_receiving', live => { publicOrders=live || [];syncOrders(); }, null, want.orders ? [] : pendingOnly));
 
     } else setPurchaseOrders([]);
     const canReadCostOrders = isOwner || hasPermission('products_view_cost') && ['purchases_view','po_create','po_approve','grn_create','grn_verify','pricing_approve','margin_exceptions','margin_view'].some(hasPermission);
-    if (canReadCostOrders) unsubs.push(subscribeToCollection('purchase_orders', live => { privateOrders=redactFinancial(live || [],actor);setStockCostOrders(privateOrders);if(want.orders)syncOrders(); }));
+    if (canReadCostOrders && needs('orders')) unsubs.push(subscribeToCollection('purchase_orders', live => { privateOrders=redactFinancial(live || [],actor);setStockCostOrders(privateOrders);if(want.orders)syncOrders(); }));
     else setStockCostOrders([]);
     if (want.receipts) {
       unsubs.push(subscribeToCollection('goods_receipts', live => { receipts=live || [];syncReceipts(); }));
       if (hasPermission('mrp_view')) unsubs.push(subscribeToCollection('grn_mrp', live => { receiptMRP=live || [];syncReceipts(); }));
     } else setGoodsReceipts([]);
-    if (want.movements) unsubs.push(subscribeToCollection('stock_movements', live => setStockMovements(live || []), null, [orderBy('createdAt','desc')]));
+    if (want.movements) unsubs.push(subscribeToCollection('stock_movements', live => setStockMovements(live || []), null, [orderBy('createdAt','desc'), ...(pathname === '/' ? [limit(4)] : [])]));
     else setStockMovements([]);
 
     return () => {
       unsubs.forEach(unsub => unsub && unsub());
     };
-  }, [currentUser?.uid, currentUser?.roleId, ownPermKey]);
+  }, [currentUser?.uid, currentUser?.roleId, ownPermKey, pathname, needs]);
 
   const canAccessProductCosts =
     currentUser?.roleId === 'role_admin' ||
@@ -311,6 +322,22 @@ export function DataProvider({ children }) {
     ].some(hasPermission);
 
   const availability = useMemo(() => projectAvailability(rawProducts, categories, stockInputs), [rawProducts, categories, stockInputs]);
+  const [pricingBadge, setPricingBadge] = useState({ uid: '', count: 0, stockCount: 0 });
+  useEffect(() => {
+    const uid = currentUser?.uid || '';
+    if (!uid) {
+      setPricingBadge({ uid: '', count: 0, stockCount: 0 });
+      return;
+    }
+    if (needs('stock') && stockInputs && rawProducts.length) {
+      const count = rawProducts.filter(product => Number(availability?.[product.id]?.pending) > 0).length;
+      const stockCount = rawProducts.filter(product => {
+        const summary = availability?.[product.id];
+        return Number(summary?.pending) > 0 || (hasPermission('stock_view') && (Number(summary?.blocked) > 0 || Number(summary?.unallocated) > 0));
+      }).length;
+      setPricingBadge({ uid, count, stockCount });
+    }
+  }, [currentUser?.uid, needs, stockInputs, rawProducts, availability]);
 
   const products = useMemo(() => {
     const costMap = new Map(productCosts.map(c => [c.id, c]));
@@ -1832,6 +1859,8 @@ export function DataProvider({ children }) {
     pendingApprovalsCount,
     pendingPRCount,
     pendingPOCount,
+    pricingBadgeCount: pricingBadge.uid === currentUser?.uid ? pricingBadge.count : 0,
+    stockBadgeCount: pricingBadge.uid === currentUser?.uid ? pricingBadge.stockCount : 0,
     addCategory,
     editCategory,
     deleteCategory,

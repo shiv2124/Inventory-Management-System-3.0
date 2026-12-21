@@ -1,7 +1,13 @@
 import {payloadIssue} from '../../functions/fieldPolicy.js';
 import { receiptLayerUnitCostPaise } from '../../functions/purchaseCost.js';
 import {loadPricingMetadata,transactionDocumentReader} from './pricingMetadata.js';
-import {getDoc,getDocs,query,where,runTransaction,setDoc,updateDoc} from 'firebase/firestore';
+import {getDoc as sdkGetDoc,getDocs as sdkGetDocs,query,where,runTransaction as sdkRunTransaction,setDoc as sdkSetDoc,updateDoc as sdkUpdateDoc} from 'firebase/firestore';
+import {traceFirestore,traceAction} from './devRequestLog.js';
+const getDoc=ref=>traceFirestore('GET',ref,()=>sdkGetDoc(ref));
+const getDocs=ref=>traceFirestore('QUERY',ref,()=>sdkGetDocs(ref));
+const setDoc=(ref,...args)=>traceFirestore('SET',ref,()=>sdkSetDoc(ref,...args));
+const updateDoc=(ref,...args)=>traceFirestore('UPDATE',ref,()=>sdkUpdateDoc(ref,...args));
+const runTransaction=(db,callback,...args)=>traceFirestore('TRANSACTION',null,()=>sdkRunTransaction(db,callback,...args));
 import {tenantCollection as collection,tenantDoc as doc} from './tenantFirestore.js';
 import {handleInventoryAction} from '../../functions/pricing.js';
 import {handleSalesAction} from '../../functions/sales.js';
@@ -16,6 +22,7 @@ const snapshot=(path,data)=>({id:path.split('/').at(-1),ref:{path,id:path.split(
 // Firebase SDK traffic and independently authorized by firestore.rules.
 export function createSparkGateway(db,getUid){
   return async function invoke(data,kind='inventory'){
+    return traceAction(kind,data.action || 'unknown',async()=>{
     const inputIssue=payloadIssue(data);if(inputIssue)throw Object.assign(new Error(inputIssue),{code:'invalid-argument'});
     const uid=getUid();if(!uid)deny('Please sign in again.');
     if(data.action==='dispatchStatus')return {record:{status:'UNAVAILABLE'}};
@@ -193,11 +200,15 @@ export function createSparkGateway(db,getUid){
         }
         if(name==='goods_receipts'){
           const groups={};for(const line of value.receivedItems||[])for(const group of line.batchAllocations||[])groups[group.batchId]={mrp:group.mrp,...(group.batchNumber?{batchNumber:group.batchNumber}: {})};
-          native.set(doc(db,'grn_mrp',id),{groups});value={...publicRecord(value),quantityByProduct:Object.fromEntries((value.receivedItems||[]).map(i=>[i.productId,i.receivedQty]))};
+          const batchCredits=Object.fromEntries((value.receivedItems||[]).map(i=>[i.productId,i.receivedQty]));
+          native.set(doc(db,'grn_mrp',id),{groups});value={...publicRecord(value),quantityByProduct:batchCredits,batchCredits};
         }
         if(name==='stock_movements')value=publicRecord(value);
         if(name==='purchase_requisitions')value=publicRecord(value);
-        if(name==='sales'&&value?.lines)value={...value,lineByProduct:Object.fromEntries(value.lines.map(line=>[line.productId,line])),productIds:value.lines.map(line=>line.productId)};
+        if(name==='sales'&&value?.lines){
+          for(const line of value.lines)native.set(doc(db,'sale_items',`${id}_${line.productId}`),{saleId:id,productId:line.productId,line});
+          value={...value,lineByProduct:Object.fromEntries(value.lines.map(line=>[line.productId,line])),productIds:value.lines.map(line=>line.productId)};
+        }
         if(name==='sales_refunds')value={...value,restockByProduct:Object.fromEntries(value.lines.filter(line=>line.restock).map(line=>[line.productId,line.quantityMilli/1000]))};
         if(name==='sale_costs'){
           const allocations={};for(const [productId,items]of Object.entries(value.allocations||{}))allocations[productId]=items.map(a=>({...publicRecord(a),poId:saved.get(`inventory_costs/${productId}`)?.layers?.[a.layerId]?.poId||'',costSource:saved.get(`inventory_costs/${productId}`)?.layers?.[a.layerId]?.costSource||'PO'}));value={allocations};
@@ -267,6 +278,7 @@ export function createSparkGateway(db,getUid){
     }
     if(['setPrice','activatePrice'].includes(action)&&can('margin_view')&&can('products_view_cost')){try{const review=await approveStock({db,uid,can,data:{action:'approveStock',productId:data.productId},list,policyVersionMap,categories});result.message+=` ${review.message}`;}catch(error){result.message+=` Stock pricing still needs review: ${error.message}`;}}
     return result;
+    });
   };
 }
 

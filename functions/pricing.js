@@ -14,7 +14,7 @@ async function actorFor(db, uid) {
   const snap = await db.doc(`users/${uid}`).get();
   if (!snap.exists) fail('Staff profile is missing.', 'permission-denied');
   const actor = { ...snap.data(), uid };
-  if (actor.roleId !== 'role_admin' && (actor.isActive === false || !(actor.isActive === true || actor['isActive '] === true))) fail('Staff account is inactive.', 'permission-denied');
+  if ((actor.isActive ?? actor['isActive ']) !== true) fail('Staff account is inactive.', 'permission-denied');
   const role = await db.doc(`roles/${identifier(actor.roleId)}`).get();
   return { ...actor, permissions: role.exists ? role.data().permissions || [] : [] };
 }
