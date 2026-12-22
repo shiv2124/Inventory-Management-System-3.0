@@ -13,14 +13,14 @@ export function effectiveStamp(product,categories,versions){
 }
 export function sparkLayerReady(layer,priceVersion,policyStamp,today){
   const a=layer.sparkApproval;
-  return Boolean(a?.status==='READY'&&a.priceVersion===priceVersion&&a.policyStamp===policyStamp&&(!a.validUntil||a.validUntil>=today));
+  return Boolean(a?.status==='READY'&&!a.exception&&a.priceVersion===priceVersion&&a.policyStamp===policyStamp&&(!a.validUntil||a.validUntil>=today));
 }
 // Checkout must use the same per-receipt approval snapshot that Firestore
 // validates in validAllocation. A READY stock_approvals entry alone is not
 // sufficient if the sale guard is missing or stale.
 export function sparkGuardLayerReady(approval,layerId,guardProduct,now=Date.now()){
   const guard=guardProduct?.layers?.[layerId];
-  return Boolean(approval?.status==='READY'&&guard?.status==='READY'
+  return Boolean(approval?.status==='READY'&&!approval.exception&&!guard?.exception&&guard?.status==='READY'
     &&guard.batchId===approval.batchId
     &&guard.priceVersion===guardProduct?.priceVersion
     &&guard.epoch===guardProduct?.epoch

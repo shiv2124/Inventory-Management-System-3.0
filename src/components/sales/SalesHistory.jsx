@@ -14,12 +14,17 @@ import Badge from '../ui/Badge';
 import SalesNotice from './SalesNotice';
 import SaleDetails from './SaleDetails';
 import { day, money, when } from './salesFormatting';
+import { matchesDetails } from '../../utils/detailSearch';
 
 export default function SalesHistory() {
   const { sales } = useSales();
   const [search, setSearch] = useState(''), [status, setStatus] = useState('ALL'), [payment, setPayment] = useState('ALL');
   const [from, setFrom] = useState(''), [to, setTo] = useState(''), [selectedId, setSelectedId] = useState(null);
-  const filtered = sales.filter(s => (!from || day(s.createdAt) >= from) && (!to || day(s.createdAt) <= to) && (status === 'ALL' || s.status === status) && (payment === 'ALL' || payment === 'CASH' && s.payment.cashPaise > 0 || payment === 'UPI' && (s.payment.upiPaise > 0 || s.payment.electronicMethod === 'UPI' && s.payment.electronicPaise > 0) || payment === 'CARD' && (s.payment.cardPaise > 0 || s.payment.electronicMethod === 'CARD' && s.payment.electronicPaise > 0)) && [s.number, s.customer, s.cashierName, ...s.lines.map(l => l.productName)].some(v => String(v || '').toLowerCase().includes(search.trim().toLowerCase())));
+  const filtered = sales.filter(s => (!from || day(s.createdAt) >= from) && (!to || day(s.createdAt) <= to) && (status === 'ALL' || s.status === status) && (payment === 'ALL' || payment === 'CASH' && s.payment.cashPaise > 0 || payment === 'UPI' && (s.payment.upiPaise > 0 || s.payment.electronicMethod === 'UPI' && s.payment.electronicPaise > 0) || payment === 'CARD' && (s.payment.cardPaise > 0 || s.payment.electronicMethod === 'CARD' && s.payment.electronicPaise > 0)) &&
+    matchesDetails(search, s.number, s.customer || 'Walk-in customer', s.cashierName, s.status, s.createdAt,
+      money(s.totalPaise), money(s.refundedPaise), money(s.taxPaise), s.payment?.reference, s.payment?.electronicMethod,
+      s.shop?.name, s.shop?.address, s.shop?.gstin, s.lines.map(l => [l.productName, l.sku, l.unit, l.gstPercent,
+        l.quantityMilli / 1000, money(l.unitPricePaise), money(l.mrpPaise), money(l.discountPaise), money(l.totalPaise)])));
   const list = usePaginatedList(filtered, { resetKey: JSON.stringify([search, status, payment, from, to]), sortOptions: SALES_SORTS });
   const selected = sales.find(s => s.id === selectedId);
   return <div ref={node => list.attachTop(node)} tabIndex={-1} className="page outline-none"><PageHeader title="Sales History" subtitle="Review completed bills and reprint receipts." /><SalesNotice />

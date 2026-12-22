@@ -9,7 +9,7 @@ import { productEditPatch } from '../src/data/catalogPolicy.js';
 
 function fixture(){
   const db=new FakeDB();
-  db.put('users/owner',{name:'Owner',roleId:'role_admin'});
+  db.put('users/owner',{name:'Owner',roleId:'role_admin',isActive:true});
   db.put('roles/role_admin',{permissions:[]});
   db.put('users/receiver',{name:'Receiver',roleId:'receiving',isActive:true});
   db.put('roles/receiving',{permissions:['grn_create','mrp_record','mrp_view','grn_view']});
@@ -35,6 +35,23 @@ test('retired Settings preparation action is unavailable and leaves existing rec
 });
 const receive=(operationId='delivery1',quantity=20,damaged=0,groups=[{quantity,mrp:50,expiryDate:'2030-06-01'}])=>({action:'receive',operationId,poId:'po1',invoiceNumber:'INV-1',invoiceDate:'2026-12-09',receivedItems:[{productId:'water',receivedQty:quantity,damagedQty:damaged,expiryGroups:groups}]});
 
+test('spot purchases validate costs and expiry, merge matching batches and remain idempotent', async () => {
+  const db=fixture();
+  db.put('suppliers/supplier',{name:'Supplier',status:'ACTIVE',productIds:['water']});
+  const input={action:'spotPurchase',operationId:'spot1',supplierId:'supplier',invoiceNumber:'BILL-1',invoiceDate:'2026-12-09',
+    items:[{productId:'water',quantity:10,unitCost:40,expiryGroups:[{quantity:10,mrp:50,expiryDate:'2030-06-01'}]}]};
+  await assert.rejects(handleInventoryAction(db,'receiver',input),/spot_purchase/);
+  await assert.rejects(handleInventoryAction(db,'owner',{...input,items:[{...input.items[0],unitCost:50}]}),/greater than/);
+  await assert.rejects(handleInventoryAction(db,'owner',{...input,items:[{...input.items[0],expiryGroups:[{quantity:10,mrp:50,expiryDate:''}]}]}),/expiry date/);
+  const first=await handleInventoryAction(db,'owner',input);
+  await handleInventoryAction(db,'owner',input);
+  await handleInventoryAction(db,'owner',{...input,operationId:'spot2'});
+  assert.equal(db.read('products/water').stockQuantity,20);
+  assert.equal(Object.keys(db.read('batch_stock/water').groups).length,1);
+  assert.equal(Object.keys(db.read('receipt_stock/water').layers).length,2);
+  assert.equal(db.read('goods_receipts/owner_spot1').grnNumber,first.grnNumber);
+});
+
 test('PR projection hides reservation costs; review keeps quantity increases and maker-checker enforcement',async()=>{
   const db=fixture();db.put('users/reviewer',{name:'Reviewer',roleId:'reviewer',isActive:true});db.put('roles/reviewer',{permissions:['pr_view','pr_approve']});
   db.put('purchase_requisitions/pr1',{createdByUid:'maker',status:'PENDING_APPROVAL',items:[{productId:'water',productName:'Water',requestedQty:20,estimatedCost:40}],poAllocations:{po1:[{productId:'water',orderQty:20,unitCost:40,subtotal:800}]}});
@@ -47,14 +64,13 @@ test('PR projection hides reservation costs; review keeps quantity increases and
   await assert.rejects(handleInventoryAction(db,'reviewer',{action:'reviewPR',prId:'pr1',decision:'APPROVE'}),/own Purchase Requisition/);
 });
 
-test('margin exception is scoped to receipt, price, threshold and validity',async()=>{
+test('stock below the current minimum margin cannot be overridden',async()=>{
   const db=fixture();await handleInventoryAction(db,'receiver',receive());
   db.put('margin_policies/category_milk',{minimum:20});
   const layerId=Object.keys(db.read('inventory_costs/water').layers)[0];
-  await assert.rejects(handleInventoryAction(db,'owner',{action:'allowMargin',productId:'water',layerId,validUntil:'2026-02-30'}),/valid exception/);
-  await handleInventoryAction(db,'owner',{action:'allowMargin',productId:'water',layerId,validUntil:'2030-01-01'});
-  let stock=await handleInventoryAction(db,'owner',{action:'stock',productId:'water'});assert.equal(stock.summary.sellable,20);
-  db.put('margin_policies/category_milk',{minimum:21});stock=await handleInventoryAction(db,'owner',{action:'stock',productId:'water'});assert.equal(stock.summary.pending,20);
+  await assert.rejects(handleInventoryAction(db,'owner',{action:'allowMargin',productId:'water',layerId,validUntil:'2030-01-01'}),/minimum margin/);
+  const stock=await handleInventoryAction(db,'owner',{action:'stock',productId:'water'});
+  assert.equal(stock.summary.pending,20);
 });
 
 test('cost-only purchasing creates, rejects and replaces a PR PO without retail access or duplicate allocation',async()=>{
@@ -152,7 +168,7 @@ test('accepted GRN batches always require a printed MRP, including products mark
   const db = fixture();
   db.put('products/water', { ...db.read('products/water'), mrpRequired: false });
   await assert.rejects(handleInventoryAction(db, 'receiver', receive('missing-mrp', 20, 0, [{ quantity: 20, mrp: '', expiryDate: '2030-06-01' }])), /printed MRP/);
-  await assert.rejects(handleInventoryAction(db, 'receiver', receive('mrp-below-cost', 20, 0, [{ quantity: 20, mrp: 39, expiryDate: '2030-06-01' }])), /MRP cannot be lower than the purchase cost/);
+  await assert.rejects(handleInventoryAction(db, 'receiver', receive('mrp-below-cost', 20, 0, [{ quantity: 20, mrp: 39, expiryDate: '2030-06-01' }])), /greater than the purchase cost/);
   await assert.rejects(handleInventoryAction(db, 'receiver', receive('missing-expiry', 20, 0, [{ quantity: 20, mrp: 50, expiryDate: '' }])), /Expiry date is required/);
   assert.equal(db.read('products/water').stockQuantity, 0);
   assert.equal(db.read('batch_stock/water'), undefined);
@@ -198,9 +214,9 @@ test('expired stock and unallocated legacy stock are not available for sale',()=
 test('checkout allocates across two batches at one approved price; refund restores original allocation',async()=>{
   const db=fixture();db.put('margin_policies/category_milk',{minimum:0});db.put('retail_prices/water',{pricePaise:1500,version:1,history:[]});
   db.put('purchase_orders/po1',{...db.read('purchase_orders/po1'),items:[{productId:'water',orderQty:500,receivedQty:0,unitCost:10}]});
-  await handleInventoryAction(db,'receiver',receive('old',5,0,[{quantity:5,mrp:20,expiryDate:'2030-01-01'}]));
+  await handleInventoryAction(db,'receiver',receive('old',5,0,[{quantity:5,mrp:20,mrpConfirmed:true,expiryDate:'2030-01-01'}]));
   db.put('purchase_orders/po1',{...db.read('purchase_orders/po1'),items:[{...db.read('purchase_orders/po1').items[0],unitCost:12}]});
-  await handleInventoryAction(db,'receiver',receive('new',10,0,[{quantity:10,mrp:25,expiryDate:'2030-06-01'}]));
+  await handleInventoryAction(db,'receiver',receive('new',10,0,[{quantity:10,mrp:25,mrpConfirmed:true,expiryDate:'2030-06-01'}]));
   await handleSalesAction(db,'owner',{action:'openRegister',operationId:'open',openingPaise:50000,registerName:'Counter'});
   const result=await handleSalesAction(db,'owner',{action:'checkout',operationId:'sale',lines:[{productId:'water',quantity:7,expectedPricePaise:1500,unitPricePaise:1500,discountPaise:0}],payment:{cashPaise:10500,cashTenderedPaise:11000}});
   assert.equal(result.sale.totalPaise,10500);assert.deepEqual(result.sale.lines[0].batchAllocations.map(a=>a.quantity),[5,2]);assert.equal(db.read('products/water').stockQuantity,8);
@@ -218,3 +234,4 @@ test('PO creation rejects missing or zero purchase costs before writing an order
   assert.equal(db.read('counters/po'),undefined);
  }
 });
+

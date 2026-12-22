@@ -1,10 +1,13 @@
 import ModalCloseButton from '../ui/ModalCloseButton';
 import { useRef } from 'react';
 import { useSales } from '../../hooks/useSales';
+import { useShop } from '../../hooks/useShop';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import ModalPortal from '../ui/ModalPortal';
 import Button from '../ui/Button';
 import { money, when } from './salesFormatting';
+import receiptStyles from '../../styles/sales-receipt.css?inline';
+import '../../styles/sales-receipt.css';
 
 function paymentEntries(payment = {}) {
   const cash = Number(payment.cashPaise) || 0;
@@ -15,111 +18,151 @@ function paymentEntries(payment = {}) {
   if (card > 0) rows.push(['Paid by card', money(card)]);
   if (upi > 0) rows.push(['Paid by UPI', money(upi)]);
   if (!rows.length && Number(payment.electronicPaise) > 0) rows.push(['Paid electronically', money(payment.electronicPaise)]);
-  if (cash > 0 && Number(payment.changePaise) > 0) rows.push(['Change returned', money(payment.changePaise)]);
+  if (cash > 0 && Number(payment.changePaise) > 0) {
+    if (Number(payment.cashTenderedPaise) > 0) rows.push(['Cash received', money(payment.cashTenderedPaise)]);
+    rows.push(['Change returned', money(payment.changePaise)]);
+  }
   if (payment.reference) rows.push(['Reference', payment.reference]);
   return rows;
 }
 
+function taxBreakdown(lines) {
+  const rates = new Map();
+  for (const line of lines) {
+    const rate = Number(line.gstPercent) || 0;
+    const tax = Number(line.taxPaise) || 0;
+    const total = Number(line.totalPaise) || 0;
+    const row = rates.get(rate) || { rate, taxable: 0, tax: 0, total: 0 };
+    row.taxable += total - tax;
+    row.tax += tax;
+    row.total += total;
+    rates.set(rate, row);
+  }
+  return [...rates.values()].sort((a, b) => a.rate - b.rate);
+}
+
+function receiptDateParts(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return { date: '—', time: '—' };
+  return {
+    date: date.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }),
+    time: date.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' }),
+  };
+}
+
 export default function SaleDetails({ sale, onClose }) {
   const { refunds } = useSales();
+  const shopContext = useShop();
   const modal = useRef(null), receipt = useRef(null);
   useModalFocusTrap(true, onClose, modal);
   const payments = paymentEntries(sale.payment);
   const saleRefunds = refunds.filter(r => r.saleId === sale.id);
+  const hasDiscount = sale.lines.some(line => Number(line.discountPaise) > 0);
+  const taxes = taxBreakdown(sale.lines);
+  const hasTaxComponents = sale.lines.length > 0 && sale.lines.every(line =>
+    ['cgstPaise', 'sgstPaise', 'igstPaise'].every(key => Number.isFinite(line[key])));
+  const taxComponents = hasTaxComponents ? [
+    ['CGST', sale.lines.reduce((sum, line) => sum + line.cgstPaise, 0)],
+    ['SGST', sale.lines.reduce((sum, line) => sum + line.sgstPaise, 0)],
+    ['IGST', sale.lines.reduce((sum, line) => sum + line.igstPaise, 0)],
+  ].filter(([, amount]) => amount > 0) : [];
+  const dateParts = receiptDateParts(sale.createdAt);
+  const shop = sale.shop || {};
+  const currentAddress = !shop.address && shopContext?.shop?.address;
+  const subtotal = taxes.reduce((sum, row) => sum + row.taxable, 0);
 
   function print() {
     const frame = document.createElement('iframe');
-    frame.hidden = true; document.body.append(frame);
+    frame.hidden = true;
+    document.body.append(frame);
     const doc = frame.contentDocument;
     doc.open();
-    doc.write(`<!doctype html><html><head><title>Sales receipt · ${sale.number}</title><style>
-      *{box-sizing:border-box}
-      body{font:12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:#0f172a;padding:24px;max-width:680px;margin:0 auto}
-      .receipt-header{display:flex;justify-content:space-between;gap:16px;border-bottom:2px solid #e2e8f0;padding-bottom:12px;margin-bottom:14px}
-      .receipt-store{font-size:18px;font-weight:700;margin:0 0 4px}
-      .receipt-muted{color:#475569;font-size:11px;margin:2px 0}
-      .receipt-meta{display:flex;justify-content:space-between;gap:16px;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;margin-bottom:14px;font-size:11px}
-      .receipt-items{margin-bottom:14px;border-top:1px solid #e2e8f0}
-      .receipt-item{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #e2e8f0}
-      .receipt-item-main{min-width:0;flex:1}
-      .receipt-item-name{font-weight:650}
-      .sku{display:block;color:#64748b;font-size:10px}
-      .receipt-item-detail{font-size:11px;color:#475569;margin-top:4px}
-      .receipt-item-tax{font-size:10px;color:#64748b;margin-top:3px}
-      .receipt-item-total{font-weight:700;white-space:nowrap}
-      .receipt-mrp{text-decoration:line-through;color:#94a3b8;margin-left:8px;font-size:10px}
-      .receipt-summary{margin-left:auto;width:260px;font-size:12px}
-      .receipt-row{display:flex;justify-content:space-between;padding:3px 0}
-      .receipt-total{font-size:15px;font-weight:700;border-top:1px solid #cbd5e1;margin-top:6px;padding-top:8px;display:flex;justify-content:flex-end;gap:16px}
-      .receipt-payments{margin-top:10px;padding-top:8px;border-top:1px dashed #cbd5e1;font-size:11px;color:#334155}
-      @page{margin:12mm}
-    </style></head><body>` + receipt.current.innerHTML + '</body></html>');
+    doc.write('<!doctype html><html><head><title>Sales receipt</title><style>' +
+      ':root{--text-color:#111;--muted-text-color:#444;--border-color:#ccc;--surface-color:#fff;--raised-color:#f4f4f4;color-scheme:light}body{margin:0;padding:16px;font:12px/1.45 Arial,sans-serif;color:#111;background:#fff}' +
+      receiptStyles + '@page{margin:12mm}.sales-receipt{max-width:none}.receipt-table-wrap{overflow:visible}.receipt-table{min-width:0}' +
+      '</style></head><body>' + receipt.current.innerHTML + '</body></html>');
     doc.close();
-    frame.contentWindow.focus(); frame.contentWindow.print();
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
     setTimeout(() => frame.remove(), 1000);
   }
 
-  return <ModalPortal onClose={onClose}><div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"><div ref={modal} role="dialog" aria-modal="true" aria-label="Sales receipt" className="card w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-5">
-    <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3">
-      <h2 className="page-title">Sales receipt</h2>
-      <ModalCloseButton onClick={onClose} />
-    </div>
-
-    <div ref={receipt} className="space-y-4">
-      <div className="receipt-header flex flex-wrap justify-between gap-4 border-b border-slate-200 pb-4">
-        <div className="space-y-0.5 max-w-md">
-          <h3 className="receipt-store text-lg font-bold text-slate-900">{sale.shop?.name || 'PulseStore'}</h3>
-          {sale.shop?.legalName && <p className="receipt-muted text-xs font-medium text-slate-700">{sale.shop.legalName}</p>}
-          {sale.shop?.address && <p className="receipt-muted text-xs text-slate-500 leading-relaxed">{sale.shop.address}</p>}
-          {(sale.shop?.phone || sale.shop?.email) && <p className="receipt-muted text-xs text-slate-500">{[sale.shop.phone, sale.shop.email].filter(Boolean).join(' · ')}</p>}
-          {sale.shop?.gstin && <p className="receipt-muted text-xs text-slate-500">GSTIN: {sale.shop.gstin}</p>}
-        </div>
-        <div className="text-right space-y-1 text-xs">
-          <span className="inline-block rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">{sale.status.replaceAll('_', ' ')}</span>
-          <strong className="block text-sm font-bold text-slate-900">{sale.number}</strong>
-          <span className="block text-slate-500">{when(sale.createdAt)}</span>
-        </div>
-      </div>
-
-      <div className="receipt-meta flex flex-wrap justify-between gap-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
-        <div><span className="text-slate-500">Customer:</span> <span className="font-medium text-slate-800">{sale.customer || 'Walk-in customer'}</span></div>
-        <div><span className="text-slate-500">Cashier:</span> <span className="font-medium text-slate-800">{sale.cashierName}</span></div>
-      </div>
-
-      <div className="receipt-items divide-y divide-slate-200 border-y border-slate-200">
-        {sale.lines.map(line => {
-          const mrpPaise = Number(line.mrpPaise) || 0;
-          const taxPaise = Number(line.taxPaise) || 0;
-          return <article className="receipt-item flex justify-between gap-3 py-2" key={line.productId}>
-            <div className="receipt-item-main min-w-0 flex-1">
-              <p className="receipt-item-name font-semibold text-slate-900">{line.productName}</p>
-              {line.sku && <span className="sku block text-[11px] text-slate-500">{line.sku}</span>}
-              <p className="receipt-item-detail text-xs text-slate-600">{line.quantityMilli / 1000} {line.unit} × {money(line.unitPricePaise)} per {line.unit} · GST {Number(line.gstPercent) || 0}% included ({money(taxPaise)})</p>
+  return <ModalPortal onClose={onClose}>
+    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+      <div ref={modal} role="dialog" aria-modal="true" aria-label="Sales receipt" className="card sales-receipt-dialog">
+        <header className="receipt-dialog-heading">
+          <h2 className="page-title">Sales receipt</h2>
+          <ModalCloseButton onClick={onClose} />
+        </header>
+        <div ref={receipt}>
+          <div className="sales-receipt">
+            <header className="receipt-heading">
+              <div className="receipt-seller">
+                <span className="receipt-label">Sold by</span>
+                <h3>{shop.name || shopContext?.shop?.name || 'PulseStore'}</h3>
+                {shop.legalName && <p>{shop.legalName}</p>}
+                <p className="receipt-address">{shop.address || currentAddress || 'Store address not recorded'}{currentAddress && <small>Current store address</small>}</p>
+                {(shop.phone || shop.email) && <p>{[shop.phone, shop.email].filter(Boolean).join(' · ')}</p>}
+                {shop.gstin && <p>GSTIN: {shop.gstin}</p>}
+              </div>
+              <div className="receipt-identification">
+                <h3 className="receipt-print-title">Sales receipt</h3>
+                <span className="receipt-label">Receipt ID</span>
+                <strong>{sale.number || sale.id}</strong>
+                <span>Date · {dateParts.date}</span>
+                <span>Time · {dateParts.time}</span>
+                <span className="receipt-status">{sale.status.replaceAll('_', ' ')}</span>
+              </div>
+            </header>
+            <div className="receipt-parties">
+              <div><span>Sold to</span><strong>{sale.customer || 'Walk-in customer'}</strong></div>
+              <div><span>Salesperson</span><strong>{sale.cashierName || '—'}</strong></div>
             </div>
-            <div className="receipt-item-price shrink-0 text-right">
-              <strong className="receipt-item-total block font-semibold text-slate-900">{money(line.totalPaise)}</strong>
-              {mrpPaise > Number(line.unitPricePaise) && <span className="receipt-mrp text-[10px] text-slate-400 line-through">MRP {money(mrpPaise)}</span>}
+            <div className="receipt-table-wrap">
+              <table className="receipt-table">
+                <thead><tr><th>Item</th><th>SKU</th><th>Qty</th><th>Unit price</th>{hasDiscount && <th>Discount</th>}<th>GST</th><th>Amount</th></tr></thead>
+                <tbody>{sale.lines.map((line, index) => <tr key={line.productId + '-' + index}>
+                  <td><strong>{line.productName}</strong></td>
+                  <td className="receipt-sku">{line.sku || '—'}</td>
+                  <td>{line.quantityMilli / 1000} {line.unit}</td>
+                  <td>{money(line.unitPricePaise)}{Number(line.mrpPaise) > Number(line.unitPricePaise) && <small>MRP {money(line.mrpPaise)}</small>}</td>
+                  {hasDiscount && <td>{money(line.discountPaise)}</td>}
+                  <td>{Number(line.gstPercent) || 0}%</td>
+                  <td><strong>{money(line.totalPaise)}</strong></td>
+                </tr>)}</tbody>
+              </table>
             </div>
-          </article>;
-        })}
+            <section className="receipt-summary" aria-label="Tax and payment summary">
+              <div className="receipt-summary-columns">
+                <div className="receipt-tax-breakdown">
+                  <h4>GST breakdown</h4>
+                  <table>
+                    <thead><tr><th>Rate</th><th>Taxable value</th><th>GST amount</th></tr></thead>
+                    <tbody>{taxes.map(row => <tr key={row.rate}><td>{row.rate}%</td><td>{money(row.taxable)}</td><td>{money(row.tax)}</td></tr>)}</tbody>
+                  </table>
+                  {taxComponents.map(([label, amount]) => <div className="receipt-tax-component" key={label}><span>{label}</span><strong>{money(amount)}</strong></div>)}
+                  {!hasTaxComponents && Number(sale.taxPaise) > 0 && <p className="receipt-tax-note">CGST / SGST / IGST split was not recorded for this sale.</p>}
+                </div>
+                <div className="receipt-payment-breakdown">
+                  <h4>Payment details</h4>
+                  {payments.length ? payments.map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>) : <p>Payment method not recorded</p>}
+                </div>
+              </div>
+              <div className="receipt-totals">
+                <div><span>Taxable subtotal</span><strong>{money(subtotal)}</strong></div>
+                <div><span>GST included</span><strong>{money(sale.taxPaise)}</strong></div>
+                <div className="receipt-grand-total"><strong>Total paid</strong><strong>{money(sale.totalPaise)}</strong></div>
+                {sale.refundedPaise > 0 && <div><span>Refunded</span><strong>{money(sale.refundedPaise)}</strong></div>}
+              </div>
+            </section>
+            {saleRefunds.length > 0 && <section className="receipt-returns">
+              <strong>Returns</strong>
+              {saleRefunds.map(r => <p key={r.id}>{when(r.createdAt)} · {money(r.totalPaise)} · {r.method} · {r.reason} · {r.cashierName}</p>)}
+            </section>}
+          </div>
+        </div>
+        <footer className="receipt-dialog-footer"><Button variant="secondary" onClick={print}>Print receipt</Button></footer>
       </div>
-
-      <div className="receipt-summary ml-auto w-full max-w-xs space-y-1.5 text-xs">
-        <div className="receipt-row flex justify-between text-slate-600"><span>Tax included</span><span>{money(sale.taxPaise)}</span></div>
-        <div className="receipt-row receipt-total flex justify-end gap-4 border-t border-slate-200 pt-2 text-base font-bold text-slate-900"><span>Total</span><span>{money(sale.totalPaise)}</span></div>
-        {payments.length > 0 && <div className="receipt-payments space-y-1 border-t border-dashed border-slate-300 pt-2 text-slate-700">
-          {payments.map(([label, val]) => <div key={label} className="receipt-row flex justify-between"><span>{label}</span><span className="font-medium">{val}</span></div>)}
-        </div>}
-        {sale.refundedPaise > 0 && <div className="receipt-row flex justify-between text-rose-700 font-medium pt-1"><span>Refunded</span><span>{money(sale.refundedPaise)}</span></div>}
-      </div>
-
-      {saleRefunds.length > 0 && <div className="border-t border-slate-200 pt-2 space-y-1">
-        {saleRefunds.map(r => <p className="text-xs text-slate-600" key={r.id}>Return {when(r.createdAt)} · {money(r.totalPaise)} · {r.method} · {r.reason} · {r.cashierName}</p>)}
-      </div>}
     </div>
-
-    <div className="flex justify-end border-t border-slate-200 pt-3">
-      <Button variant="secondary" onClick={print}>Print receipt</Button>
-    </div>
-  </div></div></ModalPortal>;
+  </ModalPortal>;
 }

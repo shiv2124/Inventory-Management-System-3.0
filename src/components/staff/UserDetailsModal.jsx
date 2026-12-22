@@ -90,9 +90,7 @@ export default function UserDetailsModal({
                 Account Status
               </span>
               <StatusBadge value={user.status === 'REJECTED' ? 'REJECTED' : isPending ? 'PENDING_APPROVAL' : user.isActive ? 'ACTIVE' : 'INACTIVE'}>
-                {isPending && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
-                {!isPending && user.isActive && user.status !== 'REJECTED' && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
-                {user.status === 'REJECTED' ? 'Rejected' : isPending ? 'Pending Approval' : user.isActive ? 'Active' : 'Deactivated'}
+                {user.status === 'REJECTED' ? 'Rejected' : undefined}
               </StatusBadge>
             </div>
 

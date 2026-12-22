@@ -1,4 +1,5 @@
 import Icon from '../ui/Icon';
+import { matchesDetails } from '../../utils/detailSearch';
 import usePaginatedList from '../../hooks/usePaginatedList';
 import Pagination, { SortSelect } from '../ui/Pagination';
 import { MOVEMENT_SORTS } from '../../data/listSortOptions';
@@ -28,12 +29,8 @@ export default function InventoryPages() {
 
     const q = searchQuery.toLowerCase().trim();
     if (!q) return true;
-    return (
-      m.productName?.toLowerCase().includes(q) ||
-      m.referenceId?.toLowerCase().includes(q) ||
-      m.reason?.toLowerCase().includes(q) ||
-      m.userName?.toLowerCase().includes(q)
-    );
+    return matchesDetails(q, m.productName, m.referenceId, m.reason, m.userName, m.type, m.createdAt,
+      m.quantity, m.qty, products.find(product => product.id === m.productId)?.sku);
   });
 
   const movementList = usePaginatedList(filteredMovements, { resetKey: JSON.stringify([searchQuery, typeFilter, selectedProduct]), sortOptions: MOVEMENT_SORTS });

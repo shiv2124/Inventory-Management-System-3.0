@@ -1,4 +1,5 @@
 import Button from '../ui/Button';
+import AccountStatusBadge from '../ui/AccountStatusBadge';
 import Icon from '../ui/Icon';
 import ModalCloseButton from '../ui/ModalCloseButton';
 import ModalPortal from '../ui/ModalPortal';
@@ -102,11 +103,8 @@ export default function RoleDetailsModal({
                       </span>
                       <span className="font-semibold text-slate-800">{staff.name}</span>
                       <span className="text-[10px] text-slate-400">{staff.email}</span>
-                      {staff.status === 'PENDING_APPROVAL' ? (
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">PENDING</span>
-                      ) : !staff.isActive ? (
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">INACTIVE</span>
-                      ) : null}
+                      {staff.status === 'PENDING_APPROVAL' ? <AccountStatusBadge status="PENDING_APPROVAL" /> :
+                        !staff.isActive ? <AccountStatusBadge status="DEACTIVATED" /> : null}
                     </div>
                   ))}
                 </div>

@@ -7,6 +7,12 @@ import { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { validateEmail} from '../../utils/validation';
 
+function focusAndSelect(input) {
+  if (!input || input.disabled) return;
+  input.focus({ preventScroll: true });
+  input.select();
+}
+
 export default function Login() {
   const { login, loginWithGoogle, resetPassword, authError, clearAuthError } = useAuth();
   const emailInputRef = useRef(null);
@@ -32,9 +38,9 @@ export default function Login() {
   useEffect(() => {
     if (!isSubmitting && error && mode === 'LOGIN') {
       if (error === 'Please enter your password.') {
-        passwordInputRef.current?.focus();
+        focusAndSelect(passwordInputRef.current);
       } else {
-        emailInputRef.current?.focus();
+        focusAndSelect(emailInputRef.current);
       }
     }
   }, [isSubmitting, error, mode]);
@@ -48,9 +54,10 @@ export default function Login() {
       const emailCheck = validateEmail(email);
       if (!emailCheck.isValid) {
         setError(emailCheck.message);
+        focusAndSelect(emailInputRef.current);
         return;
       }
-      passwordInputRef.current?.focus();
+      focusAndSelect(passwordInputRef.current);
     }
   }
 
@@ -66,14 +73,14 @@ export default function Login() {
     const emailCheck = validateEmail(email);
     if (!emailCheck.isValid) {
       setError(emailCheck.message);
-      emailInputRef.current?.focus();
+      focusAndSelect(emailInputRef.current);
       return;
     }
 
     // Step B: Password presence check
     if (!password.trim()) {
       setError('Please enter your password.');
-      passwordInputRef.current?.focus();
+      focusAndSelect(passwordInputRef.current);
       return;
     }
     setIsSubmitting(true);

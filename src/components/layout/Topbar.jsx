@@ -1,3 +1,4 @@
+import { WorkspaceHeaderLeft, WorkspaceProfileTrigger } from './WorkspaceChrome';
 import StockNotifications from './StockNotifications';
 import {useData} from '../../context/DataContext';
 import {pricingBreadcrumb} from '../../config/pricingNavigation';
@@ -5,6 +6,7 @@ import Icon from '../ui/Icon';
 import ThemeToggle from '../ui/ThemeToggle';
 // src/components/layout/Topbar.jsx
 import { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { SIDEBAR_NAV } from '../../config/pages';
@@ -13,12 +15,14 @@ import { useShop } from '../../hooks/useShop';
 export default function Topbar({ onQuickAction, isSidebarCompact = false, onToggleSidebar }) {
   const { currentUser, isAdmin, logout, roles, can } = useAuth();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [menuPosition, setMenuPosition] = useState(null);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const { shop } = useShop();
   const {products}=useData();
   const navigate = useNavigate();
   const profileRef = useRef(null);
   const menuRef = useRef(null);
+  const menuPanelRef = useRef(null);
   const location = useLocation();
   const nestedBreadcrumb=pricingBreadcrumb(location.pathname,location.search,products);
   // Resolve current Breadcrumb from SIDEBAR_NAV
@@ -42,10 +46,19 @@ export default function Topbar({ onQuickAction, isSidebarCompact = false, onTogg
     ? 'Store Admin'
     : roles?.find(r => r.id === currentUser?.roleId)?.name || 'Store Staff';
 
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    menuPanelRef.current?.querySelector('button')?.focus();
+    const closeOnResize = () => setIsMenuOpen(false);
+    window.addEventListener('resize', closeOnResize);
+    return () => window.removeEventListener('resize', closeOnResize);
+  }, [isMenuOpen]);
+
   // Close dropdown when pressing 'Escape'
   useEffect(() => {
     function handleKeyDown(e) {
       if (e.key === 'Escape') {
+        if (menuPanelRef.current) menuRef.current?.querySelector('button')?.focus();
         setIsMenuOpen(false);
         setIsProfileOpen(false);
       }
@@ -77,45 +90,7 @@ export default function Topbar({ onQuickAction, isSidebarCompact = false, onTogg
   return (
     <header className="h-14 bg-white text-slate-900 flex items-center justify-between px-5 select-none shrink-0 border-b border-slate-200/90 relative z-30">
       
-      {/* 1. Left: Icon-Only Sidebar Collapse/Expand Toggle + Live Breadcrumb */}
-      <div className="flex items-center gap-3.5 min-w-0">
-        <div className="relative group shrink-0">
-          <button
-            type="button"
-            onClick={onToggleSidebar}
-            aria-label={isSidebarCompact ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200/80 text-slate-600 hover:text-slate-900 flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <svg
-              className="w-4 h-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <rect x="3" y="4" width="18" height="16" rx="2" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 4v16" />
-              {isSidebarCompact ? (
-                <path strokeLinecap="round" strokeLinejoin="round" d="M13 10l2 2-2 2" />
-              ) : (
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l-2 2 2 2" />
-              )}
-            </svg>
-          </button>
-
-          {/* Small Dark Hover Tooltip Box Below Icon */}
-          <div className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 top-full mt-2 px-2.5 py-1 rounded-md bg-slate-900 text-white text-[11px] font-medium whitespace-nowrap shadow-lg border border-slate-700 z-50">
-            {isSidebarCompact ? 'Expand' : 'Collapse'}
-          </div>
-        </div>
-
-        <div className="h-4 w-px bg-slate-200 hidden sm:block" />
-
-        <div className="min-w-0">
-          <p className="text-[10px] font-semibold tracking-wide text-slate-500 truncate">
-            <span className="hidden sm:inline">Inventory Management System</span>
-            <span className="sm:hidden">PulseStore IMS</span>
-          </p>
+      <WorkspaceHeaderLeft compact={isSidebarCompact} onToggle={onToggleSidebar}>
         {/* Live Breadcrumb */}
         {nestedBreadcrumb?<nav aria-label="Product pricing breadcrumb" className="flex items-center gap-1.5 text-[11px] sm:text-xs overflow-x-auto whitespace-nowrap">
           {nestedBreadcrumb.map((item,index)=><span key={index} className="inline-flex items-center gap-1.5 shrink-0">{index>0&&<span aria-hidden="true" className="text-slate-300">›</span>}{item.to?<Link className="text-slate-500 font-medium hover:text-blue-600 focus-visible:outline-blue-500" to={item.to}>{item.label}</Link>:<span aria-current={index===nestedBreadcrumb.length-1?'page':undefined} className={index===nestedBreadcrumb.length-1?'font-semibold text-slate-800 max-w-56 truncate':'font-medium text-slate-400'} title={item.label}>{item.label}</span>}</span>)}
@@ -130,8 +105,7 @@ export default function Topbar({ onQuickAction, isSidebarCompact = false, onTogg
             <span className="font-semibold text-slate-800">{breadcrumb.current}</span>
           )}
         </div>}
-        </div>
-      </div>
+      </WorkspaceHeaderLeft>
 
       {/* 2. Right: Quick Create (+) & Profile */}
       <div className="flex items-center gap-4">
@@ -200,13 +174,27 @@ export default function Topbar({ onQuickAction, isSidebarCompact = false, onTogg
             3: 'w-[560px] grid-cols-1 sm:grid-cols-2 lg:grid-cols-3',
             4: 'w-[680px] grid-cols-1 sm:grid-cols-2 lg:grid-cols-4',
           }[sections.length] || 'w-[680px] grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
+          const toggleMenu = () => {
+            if (isMenuOpen) { setIsMenuOpen(false); return; }
+            const anchor = menuRef.current?.getBoundingClientRect();
+            if (!anchor) return;
+            const width = Math.min([0, 240, 420, 560, 680][sections.length] || 680, window.innerWidth - 32);
+            setMenuPosition({
+              width,
+              left: Math.max(16, Math.min(anchor.right - width, window.innerWidth - width - 16)),
+              top: anchor.bottom + 8,
+            });
+            setIsProfileOpen(false);
+            setIsMenuOpen(true);
+          };
 
           return (
             <>
               {/* ZOHO-STYLE QUICK CREATE (+) BUTTON */}
               <div className="relative" ref={menuRef}>
                 <button
-                  onClick={() => { setIsProfileOpen(false); setIsMenuOpen(prev => !prev); }}
+                  onClick={toggleMenu}
+                  aria-expanded={isMenuOpen}
                   title="Quick Create"
                   className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-lg text-white transition-all cursor-pointer shadow-xs ${
                     isMenuOpen
@@ -218,16 +206,25 @@ export default function Topbar({ onQuickAction, isSidebarCompact = false, onTogg
                 </button>
 
                 {/* DROPDOWN BACKDROP (closes menu when clicking outside) */}
-                {isMenuOpen && (
+                {isMenuOpen && menuPosition && createPortal(<>
                   <div
-                    className="fixed inset-0 z-40 bg-black/10 cursor-default"
+                    className="fixed inset-0 z-[80] bg-black/10 cursor-default"
                     onClick={() => setIsMenuOpen(false)}
                   />
-                )}
 
                 {/* DYNAMIC MULTI-COLUMN POPUP (Only renders sections with permitted actions) */}
-                {isMenuOpen && (
-                  <div className={`menu-panel absolute right-0 top-11 z-50 max-w-[calc(100vw-2rem)] ${gridConfig} text-slate-800 p-6 grid gap-6 animate-in fade-in zoom-in-95 duration-100`}>
+                  <div ref={menuPanelRef} role="dialog" aria-label="Quick create"
+                    onKeyDown={event => {
+                      if (event.key !== 'Tab') return;
+                      const buttons = [...event.currentTarget.querySelectorAll('button')];
+                      if (event.shiftKey && document.activeElement === buttons[0]) {
+                        event.preventDefault(); buttons.at(-1)?.focus();
+                      } else if (!event.shiftKey && document.activeElement === buttons.at(-1)) {
+                        event.preventDefault(); buttons[0]?.focus();
+                      }
+                    }}
+                    style={{ position: 'fixed', ...menuPosition, maxHeight: 'calc(100dvh - 72px)' }}
+                    className={`menu-panel z-[81] ${gridConfig} text-slate-800 p-6 grid gap-6`}>
                     {sections.map(sec => (
                       <div key={sec.key} className="space-y-3">
                         <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-400 uppercase tracking-wider pb-1 border-b border-slate-100">
@@ -249,7 +246,7 @@ export default function Topbar({ onQuickAction, isSidebarCompact = false, onTogg
                       </div>
                     ))}
                   </div>
-                )}
+                </>, document.body)}
               </div>
 
               <div className="h-5 w-px bg-slate-200" />
@@ -260,16 +257,10 @@ export default function Topbar({ onQuickAction, isSidebarCompact = false, onTogg
         <ThemeToggle />
         {/* User Profile & Exit */}
         <div ref={profileRef} className="relative">
-          <button type="button" aria-expanded={isProfileOpen} aria-controls="profile-details" aria-label="Open account details" onClick={() => { setIsMenuOpen(false); setIsProfileOpen(prev => !prev); }} className={`flex items-center gap-2.5 rounded-lg px-2 py-1 cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-600 transition-colors ${isProfileOpen ? 'bg-slate-50' : 'hover:bg-slate-50'}`}>
-          <div className="w-7 h-7 rounded-full bg-blue-50 border border-blue-200 text-blue-700 font-bold flex items-center justify-center text-xs">
-            {currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : 'A'}
-          </div>
-          <div className="text-left text-xs leading-tight hidden sm:block">
-            <p className="font-semibold text-slate-900">{currentUser?.name}</p>
-            <p className="text-[10px] text-slate-500 font-medium">{userRoleName}</p>
-          </div>
-          <svg className={`w-3 h-3 text-slate-500 transition-transform ${isProfileOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 20 20" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m5 7.5 5 5 5-5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          </button>
+          <WorkspaceProfileTrigger name={currentUser?.name} role={userRoleName} open={isProfileOpen} controls="profile-details"
+            onClick={() => { setIsMenuOpen(false); setIsProfileOpen(prev => !prev); }}>
+            {currentUser?.name?.charAt(0).toUpperCase() || 'A'}
+          </WorkspaceProfileTrigger>
           {isProfileOpen && (
             <div id="profile-details" className="menu-panel absolute right-0 top-full mt-3 w-72 max-w-[calc(100vw-2rem)] z-50 p-4 text-xs">
               <p className="font-semibold text-slate-900 break-words">{currentUser?.name || 'Account'}</p>

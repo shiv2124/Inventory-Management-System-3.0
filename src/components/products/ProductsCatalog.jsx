@@ -1,10 +1,12 @@
+import { brandCategoryIds, suggestedBrandCategoryIds } from '../../data/catalogPolicy';
+import { matchesDetails, productDetailValues } from '../../utils/detailSearch';
+import { publishAction } from '../../hooks/actionFeedback';
 import {Link} from 'react-router-dom';
 import Badge from '../ui/Badge';
 import {PRICING_PATH} from '../../config/pricingNavigation';
 import {canViewPricing,pricingAttentionCount} from '../../services/pricingView';
 import Icon from '../ui/Icon';
-import ModalPortal from '../ui/ModalPortal';
-import ModalCloseButton from '../ui/ModalCloseButton';
+import DeleteDialog from '../ui/DeleteDialog';
 import usePaginatedList from '../../hooks/usePaginatedList';
 import Pagination, { SortSelect } from '../ui/Pagination';
 import { PRODUCT_SORTS, DIRECTORY_SORTS } from '../../data/listSortOptions';
@@ -21,11 +23,11 @@ import PageHeader from '../patterns/PageHeader';
 import Button from '../ui/Button';
 import { isApprovedPR, prAllocation } from '../../utils/prAllocation';
 // src/components/products/ProductsCatalog.jsx
-import { useState, useRef, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useData } from '../../context/DataContext';
 import { useAuth } from '../../context/AuthContext';
 import { useDeleteAction } from '../../hooks/useDeleteAction';
-import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import AddProductModal from './AddProductModal';
 import AddCategoryModal from './AddCategoryModal';
 import AddBrandModal from './AddBrandModal';
@@ -45,14 +47,20 @@ export default function ProductsCatalog({ viewMode = 'PRODUCTS' }) {
     deleteProduct,
     deleteCategory,
     deleteBrand,
+    editBrand,
     getCategoryPath
   } = useData();
   const { can } = useAuth();
 
+  const location = useLocation();
+  const focusId = new URLSearchParams(location.search).get('focus');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDeptFilter, setSelectedDeptFilter] = useState('ALL');
   const [selectedBrandFilter, setSelectedBrandFilter] = useState('ALL');
   const [showArchived, setShowArchived] = useState(false);
+  useEffect(() => {
+    if (focusId) { setSearchQuery(''); setSelectedDeptFilter('ALL'); setSelectedBrandFilter('ALL'); setShowArchived(false); }
+  }, [focusId]);
 
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
   const [isAddDeptOpen, setIsAddDeptOpen] = useState(false);
@@ -66,23 +74,37 @@ export default function ProductsCatalog({ viewMode = 'PRODUCTS' }) {
   const [deleteError, setDeleteError] = useState('');
   const { isDeleting, runDelete } = useDeleteAction();
   const [actionError, setActionError] = useState('');
-  const deleteModalRef = useRef(null);
-
-  useModalFocusTrap(
-    Boolean(itemToDelete),
-    () => {
-      if (isDeleting) return;
-      setItemToDelete(null);
-      setDeleteError('');
-    },
-    deleteModalRef
-  );
-
+  const [applyingCategories, setApplyingCategories] = useState(false);
   const canViewCost = can('products_view_cost');
   const canAddProduct = can('products_create') || can('products_propose');
   const canAddCategory = can('categories_create') || can('categories_propose');
   const canAddSubCategory = can('subcategories_create') || can('subcategories_propose');
   const canAddBrand = can('brands_create') || can('brands_propose');
+  const categorySuggestions = viewMode === 'BRANDS' && can('brands_edit') && can('products_view')
+    ? brands.filter(brand => brand.status === 'ACTIVE').map(brand => ({
+        brand, ids: suggestedBrandCategoryIds(brand, products, categories)
+      })).filter(({ brand, ids }) => ids.length <= 3 && ids.length > brandCategoryIds(brand).length &&
+        ids.every(id => categories.some(category => category.id === id && category.status === 'ACTIVE')))
+    : [];
+
+  async function applyProductCategories() {
+    if (applyingCategories || !categorySuggestions.length ||
+      !window.confirm(`Apply categories found in existing products to ${categorySuggestions.length} brands?`)) return;
+    setApplyingCategories(true);
+    let updated = 0;
+    const errors = [];
+    try {
+      for (const { brand, ids } of categorySuggestions) {
+        try {
+          const result = await editBrand(brand.id, { name: brand.name, categoryIds: ids });
+          if (result.success) updated++;
+          else errors.push(`${brand.name}: ${result.message}`);
+        } catch (error) { errors.push(`${brand.name}: ${error.message}`); }
+      }
+      if (updated) publishAction(`Categories updated for ${updated} brands.`);
+      if (errors.length) setActionError(errors.join(' · '));
+    } finally { setApplyingCategories(false); }
+  }
 
   const hasProductRowActions =
     can('products_edit') ||
@@ -189,12 +211,9 @@ export default function ProductsCatalog({ viewMode = 'PRODUCTS' }) {
     }
 
     const q = searchQuery.toLowerCase().trim();
-    const matchesSearch =
-      !q ||
-      product.name?.toLowerCase().includes(q) ||
-      product.barcode?.toLowerCase().includes(q) ||
-      product.sku?.toLowerCase().includes(q) ||
-      product.brand?.toLowerCase().includes(q);
+    const matchesSearch = matchesDetails(q, productDetailValues(product, categories, {
+      sellingPrice: can('selling_price_view'), mrp: can('mrp_view'), cost: canViewCost
+    }));
     if (!matchesSearch) return false;
 
     if (selectedDeptFilter !== 'ALL') {
@@ -215,6 +234,7 @@ export default function ProductsCatalog({ viewMode = 'PRODUCTS' }) {
 
   const activeProducts = products.filter(p => p.status !== 'ARCHIVED');
   const [directoryFilter, setDirectoryFilter] = useState('ALL');
+  useEffect(() => { if (focusId) setDirectoryFilter('ALL'); }, [focusId]);
   const directorySource = viewMode === 'DEPARTMENTS' ? departments : viewMode === 'SUBCATEGORIES' ? subCategories : brands;
   const directoryItems = directorySource.map(item => ({ ...item, productCount: activeProducts.filter(p => {
     if (viewMode === 'BRANDS') return p.brandId === item.id || p.brand?.toLowerCase() === item.name?.toLowerCase();
@@ -222,7 +242,17 @@ export default function ProductsCatalog({ viewMode = 'PRODUCTS' }) {
     return p.categoryId === item.id || (viewMode === 'DEPARTMENTS' && cat?.parentId === item.id);
   }).length })).filter(item => {
     const parent = categories.find(c => c.id === item.parentId);
-    const matches = (item.name + ' ' + (parent?.name || '')).toLowerCase().includes(searchQuery.trim().toLowerCase());
+    const linkedCategories = viewMode === 'BRANDS' ? brandCategoryIds(item).map(id => categories.find(c => c.id === id)?.name) : [];
+    const children = viewMode === 'DEPARTMENTS' ? [
+      ...categories.filter(c => c.parentId === item.id).map(c => c.name),
+      ...brands.filter(b => brandCategoryIds(b).includes(item.id)).map(b => b.name)
+    ] : [];
+    const linkedProductValues = can('products_view') ? activeProducts.filter(product => {
+      if (viewMode === 'BRANDS') return product.brandId ? product.brandId === item.id : product.brand?.toLowerCase() === item.name?.toLowerCase();
+      const category = categories.find(c => c.id === product.categoryId);
+      return product.categoryId === item.id || viewMode === 'DEPARTMENTS' && category?.parentId === item.id;
+    }).map(product => [product.name, product.sku, product.stockQuantity, can('selling_price_view') ? product.sellingPrice : null]) : [];
+    const matches = matchesDetails(searchQuery, item.name, parent?.name, item.origin, item.status, item.createdAt, item.productCount, linkedCategories, children, linkedProductValues);
     return matches && (directoryFilter === 'ALL' || (viewMode === 'SUBCATEGORIES' ? item.parentId === directoryFilter : directoryFilter === 'WITH' ? item.productCount > 0 : item.productCount === 0));
   });
   const directoryList = usePaginatedList(directoryItems, { resetKey: JSON.stringify([viewMode, searchQuery, directoryFilter]), sortOptions: can('products_view') ? DIRECTORY_SORTS : DIRECTORY_SORTS.filter(s => s.value !== 'count'), defaultPageSize: 15 });
@@ -281,6 +311,9 @@ export default function ProductsCatalog({ viewMode = 'PRODUCTS' }) {
     <div ref={node => viewMode === 'PRODUCTS' ? productList.attachTop(node) : directoryList.attachTop(node)} tabIndex={-1} className="page outline-none">
       {/* Header */}
       <PageHeader title={pageMeta.title} subtitle={<>{pageMeta.subtitle}</>} actions={<>
+          {categorySuggestions.length > 0 && <Button variant="secondary" disabled={applyingCategories} onClick={applyProductCategories}>
+            {applyingCategories ? 'Updating categories…' : 'Apply product categories'}
+          </Button>}
           {viewMode === 'PRODUCTS' && <Button variant="secondary" onClick={() => setShowArchived(value => !value)}>{showArchived ? 'Active Products' : 'Archived Products'}</Button>}
           {viewMode==='PRODUCTS'&&canViewPricing(can)&&<Link className="button-secondary" to={PRICING_PATH}><Icon name="tag"/>Manage Pricing{pricingAttentionCount(products)>0&&<Badge tone="warning">{pricingAttentionCount(products)}</Badge>}</Link>}
           {viewMode === 'DEPARTMENTS' && canAddCategory && (
@@ -394,6 +427,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
                       return (
                         <tr
                           key={product.id}
+                          data-record-focused={focusId === product.id || undefined}
                           onClick={() => setSelectedDetailItem({ type: 'PRODUCT', data: product })}
                           className="interactive-row"
                         >
@@ -458,6 +492,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
                                       const res = isArchived
                                         ? await restoreProduct(product.id)
                                         : await archiveProduct(product.id);
+                                      if (res?.success) publishAction(`${product.name} ${isArchived ? 'restored' : 'archived'} successfully.`);
                                       if (res && res.success === false) {
                                         setActionError(res.message || 'Unable to update product archive status.');
                                       }
@@ -524,6 +559,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
               return (
                 <DirectoryCard
                   key={dept.id}
+                          data-record-focused={focusId === dept.id || undefined}
                   onClick={() => setSelectedDetailItem({ type: 'CATEGORY', data: dept })}
                   className="group"
                 >
@@ -594,6 +630,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
               return (
                 <DirectoryCard
                   key={sub.id}
+                          data-record-focused={focusId === sub.id || undefined}
                   onClick={() => setSelectedDetailItem({ type: 'SUBCATEGORY', data: sub })}
                   className="group"
                 >
@@ -664,6 +701,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
               return (
                 <DirectoryCard
                   key={brand.id}
+                          data-record-focused={focusId === brand.id || undefined}
                   onClick={() => setSelectedDetailItem({ type: 'BRAND', data: brand })}
                   className="group"
                 >
@@ -679,7 +717,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
                   </div>
                   <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mb-1.5 min-w-0">
                     <span aria-hidden="true"><Icon name="globe" /></span>
-                    <span className="truncate" title={brand.origin || 'India'}>{brand.origin || 'India'}</span>
+                    <span className="truncate" title={brandCategoryIds(brand).map(id => categories.find(c => c.id === id)?.name).filter(Boolean).join(', ') || 'Unassigned'}>{brandCategoryIds(brand).map(id => categories.find(c => c.id === id)?.name).filter(Boolean).join(', ') || 'Unassigned'}</span>
                     {can('products_view') && <span className="shrink-0">&middot; {count} {count === 1 ? 'Product' : 'Products'}</span>}
                   </div>
                   {/* Actions */}
@@ -751,6 +789,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
             : ''
         }
         categories={categories}
+        brands={brands}
         products={products}
         canViewProducts={can('products_view')}
         canViewCost={canViewCost}
@@ -788,6 +827,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
                     const res = archived
                       ? await restoreProduct(target.id)
                       : await archiveProduct(target.id);
+                    if (res?.success) publishAction(`${target.name} ${archived ? 'restored' : 'archived'} successfully.`);
                     if (res && res.success === false) {
                       setActionError(res.message || 'Unable to update product archive status.');
                     }
@@ -832,38 +872,13 @@ onChange={e => setSearchQuery(e.target.value)}  />
         }}
       />
 
-      {itemToDelete && (
-        <ModalPortal onClose={() => { if (!(isDeleting)) (() => {
-                  setItemToDelete(null);
-                  setDeleteError('');
-                })(); }}><div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div ref={deleteModalRef} aria-busy={isDeleting} className="relative bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <h3 className="text-sm font-bold text-slate-900">Confirm Delete {itemToDelete.type}</h3>
-            <p className="text-xs text-slate-500">
-              Permanently delete <strong>"{itemToDelete.name}"</strong>? This cannot be undone.
-            </p>
-            {isDeleting && <p role="status" className="text-xs text-slate-500">Deleting item. Please wait...</p>}
-            {deleteError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">{"\n                "}<Icon name="alert" />{" "}{deleteError}
-              </div>
-            )}
-            <div className="flex justify-end gap-2">
-              <ModalCloseButton disabled={isDeleting} onClick={() => {
-                  setItemToDelete(null);
-                  setDeleteError('');
-                }} className="absolute top-4 right-4" />
-              <Button
-                type="button"
-                onClick={handleConfirmDelete}
-                disabled={isDeleting}
-                variant="destructive"
-              >
-                {isDeleting ? 'Deleting...' : 'Delete Permanently'}
-              </Button>
-            </div>
-          </div>
-        </div></ModalPortal>
-      )}
+      {itemToDelete && <DeleteDialog title={`Delete ${itemToDelete.type.toLowerCase()}?`}
+        subtitle="Permanent catalog removal" busy={isDeleting} error={deleteError}
+        onClose={() => { setItemToDelete(null); setDeleteError(''); }} onConfirm={handleConfirmDelete}
+        confirmLabel="Delete Permanently">
+        <p>Permanently delete <strong>"{itemToDelete.name}"</strong>? This cannot be undone.</p>
+      </DeleteDialog>}
+
     </div>
   );
 }

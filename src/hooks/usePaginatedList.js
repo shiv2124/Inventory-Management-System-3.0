@@ -1,12 +1,21 @@
+import { useLocation } from 'react-router-dom';
 import { useCallback, useRef, useState } from 'react';
 import { pageWindow, scrollListToTop, sortList } from '../utils/listPagination';
 
 export default function usePaginatedList(items, { resetKey = '', sortOptions, defaultSort = sortOptions[0].value, defaultPageSize = 10 }) {
+  const location = useLocation();
+  const focusId = new URLSearchParams(location.search).get('focus');
+  resetKey = JSON.stringify([resetKey, focusId]);
   const topRef = useRef(null);
   const attachTop = useCallback(node => { topRef.current = node; }, []);
   const [state, setState] = useState({ resetKey, page: 1, pageSize: defaultPageSize, sort: defaultSort });
   const sort = sortOptions.find(option => option.value === state.sort) || sortOptions[0];
-  const result = pageWindow(sortList(items, sort), state.resetKey === resetKey ? state.page : 1, state.pageSize);
+  const sorted = sortList(items, sort);
+  if (focusId) {
+    const index = sorted.findIndex(item => item.id === focusId);
+    if (index > 0) sorted.unshift(...sorted.splice(index, 1));
+  }
+  const result = pageWindow(sorted, state.resetKey === resetKey ? state.page : 1, state.pageSize);
   // Reset immediately when criteria change, and clamp after deletion/live updates.
   if (state.resetKey !== resetKey || result.page !== state.page) setState({ ...state, resetKey, page: result.page });
   function change(patch) {

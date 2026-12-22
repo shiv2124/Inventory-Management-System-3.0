@@ -1,9 +1,10 @@
 import {isProductPricingPath} from '../../config/pricingNavigation';
 import {canViewPricing} from '../../services/pricingView';
-import BrandLogo from '../ui/BrandLogo';
+import { WorkspaceBrand, WorkspaceNavLabel, WorkspaceNavButton } from './WorkspaceChrome';
 import Icon from '../ui/Icon';
 // src/components/layout/Sidebar.jsx
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
@@ -34,7 +35,85 @@ export default function Sidebar({ onQuickAction, isCompact = false, setIsCompact
 
   const [isResizing, setIsResizing] = useState(false);
   const sidebarRef = useRef(null);
+  const flyoutRef = useRef(null);
+  const groupButtons = useRef({});
+  const closeTimer = useRef(null);
+  const [flyoutId, setFlyoutId] = useState(null);
+  const [flyoutPosition, setFlyoutPosition] = useState({ left: 0, top: 0 });
   const width = isCompact ? MIN_WIDTH : expandedWidth;
+
+  function cancelFlyoutClose() {
+    window.clearTimeout(closeTimer.current);
+  }
+
+  function showFlyout(id) {
+    cancelFlyoutClose();
+    const button = groupButtons.current[id];
+    const sidebar = sidebarRef.current;
+    if (!button || !sidebar) return;
+    const rect = button.getBoundingClientRect();
+    setFlyoutPosition({ left: sidebar.getBoundingClientRect().right + 4, top: rect.top });
+    setFlyoutId(id);
+  }
+
+  function scheduleFlyoutClose() {
+    cancelFlyoutClose();
+    closeTimer.current = window.setTimeout(() => {
+      if (!flyoutRef.current?.contains(document.activeElement) &&
+          !groupButtons.current[flyoutId]?.matches(':focus-visible')) setFlyoutId(null);
+    }, 180);
+  }
+
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
+  useEffect(() => {
+    if (isCompact) return;
+    const frame = window.requestAnimationFrame(() => setFlyoutId(null));
+    return () => window.cancelAnimationFrame(frame);
+  }, [isCompact]);
+
+  useLayoutEffect(() => {
+    if (!flyoutId || !isCompact) return;
+    function positionFlyout() {
+      const button = groupButtons.current[flyoutId];
+      const sidebar = sidebarRef.current;
+      if (!button || !sidebar) return;
+      const rect = button.getBoundingClientRect();
+      const height = flyoutRef.current?.offsetHeight || 0;
+      setFlyoutPosition({
+        left: sidebar.getBoundingClientRect().right + 4,
+        top: Math.max(8, Math.min(rect.top, window.innerHeight - height - 8))
+      });
+    }
+    positionFlyout();
+    window.addEventListener('resize', positionFlyout);
+    window.addEventListener('scroll', positionFlyout, true);
+    return () => {
+      window.removeEventListener('resize', positionFlyout);
+      window.removeEventListener('scroll', positionFlyout, true);
+    };
+  }, [flyoutId, isCompact]);
+
+  useEffect(() => {
+    if (!flyoutId) return;
+    function handleOutside(event) {
+      if (!flyoutRef.current?.contains(event.target) &&
+          !groupButtons.current[flyoutId]?.contains(event.target)) setFlyoutId(null);
+    }
+    function handleEscape(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        const button = groupButtons.current[flyoutId];
+        setFlyoutId(null);
+        if (flyoutRef.current?.contains(document.activeElement)) button?.focus();
+      }
+    }
+    document.addEventListener('pointerdown', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [flyoutId]);
 
   // Reset to fixed DEFAULT_WIDTH (240px) whenever expanded via Collapse/Expand button
   useEffect(() => {
@@ -100,9 +179,13 @@ export default function Sidebar({ onQuickAction, isCompact = false, setIsCompact
   }, [isResizing, expandedWidth, setIsCompact]);
 
   function toggleGroup(groupId) {
-    // A collapsed sidebar may retain a manually narrowed expanded width. Restore
-    // both states before showing children so their labels have room to render.
-    if (isCompact || expandedWidth < DEFAULT_WIDTH) {
+    if (isCompact) {
+      cancelFlyoutClose();
+      if (flyoutId === groupId) setFlyoutId(null);
+      else showFlyout(groupId);
+      return;
+    }
+    if (expandedWidth < DEFAULT_WIDTH) {
       setExpandedWidth(DEFAULT_WIDTH);
       localStorage.setItem('ims_sidebar_width', String(DEFAULT_WIDTH));
       if (setIsCompact) setIsCompact(false);
@@ -126,24 +209,11 @@ export default function Sidebar({ onQuickAction, isCompact = false, setIsCompact
       style={{ width: `${width}px` }}
       className="relative bg-white border-r border-slate-200/90 flex flex-col h-full select-none shrink-0 transition-[width] duration-150 ease-out"
     >
-      {/* Brand Header inside Sidebar (Clean White, No Bottom Border) */}
-      <div
-        className={`h-14 bg-white flex items-center shrink-0 ${
-          isCompact ? 'justify-center px-2' : 'px-4 gap-2.5'
-        }`}
-      >
-        <BrandLogo compact={isCompact} />
-      </div>
-
-      {/* Navigation Section Label */}
-      {!isCompact && (
-        <div className="px-4 pt-3 pb-1 text-[11px] font-medium text-slate-400 tracking-wide">
-          navigation
-        </div>
-      )}
+      <WorkspaceBrand compact={isCompact} />
+      <WorkspaceNavLabel compact={isCompact} />
 
       {/* Navigation Menu */}
-      <nav className="flex-1 py-1.5 px-2.5 space-y-1 overflow-y-auto overflow-x-hidden">
+      <nav className="workspace-sidebar-scroll flex-1 py-1.5 px-2.5 space-y-1 overflow-y-auto overflow-x-hidden">
         {SIDEBAR_NAV.map(item => {
           if (item.adminOnly && !isAdmin) return null;
           // 1. Standalone Item (e.g. Home, Approvals) — NO dropdown arrow, opens directly
@@ -153,37 +223,13 @@ export default function Sidebar({ onQuickAction, isCompact = false, setIsCompact
             const badge = getBadgeCount(item.id);
 
             return (
-              <button
+              <WorkspaceNavButton
                 key={item.id}
-                onClick={() => navigate(item.path)}
-                title={isCompact ? item.label : ''}
-                className={`sidebar-item ${
-                  isCompact ? 'sidebar-item-compact' : 'sidebar-item-expanded'
-                } ${
-                  isActive ? 'sidebar-item-active' : 'sidebar-item-inactive'
-                }`}
-              >
-                <div className={`flex items-center ${isCompact ? 'flex-col gap-1' : 'gap-2.5 min-w-0'}`}>
-                  <span className={`${isCompact ? 'text-lg' : 'text-sm'} leading-none shrink-0`}>
-                    {<Icon name={item.icon} />}
-                  </span>
-                  <span className="truncate">{item.label}</span>
-                </div>
-
-                {badge && (
-                  <span
-                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none ${
-                      isCompact
-                        ? 'absolute top-1.5 right-1.5 bg-rose-500 text-white text-[9px] px-1'
-                        : isActive
-                        ? 'bg-white/25 text-white'
-                        : 'bg-rose-500 text-white'
-                    }`}
-                  >
-                    {badge}
-                  </span>
-                )}
-              </button>
+                onClick={() => { setFlyoutId(null); navigate(item.path); }}
+                compact={isCompact} active={isActive} label={item.label}
+                showCompactLabel
+                icon={<Icon name={item.icon} />} badge={badge || null} badgeAlert
+              />
             );
           }
 
@@ -198,10 +244,24 @@ export default function Sidebar({ onQuickAction, isCompact = false, setIsCompact
             <div key={item.id} className="space-y-1">
               {/* Parent Toggle Button — NEVER navigates, ONLY expands/collapses dropdown */}
               <button
+                ref={node => { groupButtons.current[item.id] = node; }}
                 type="button"
-                onClick={() => toggleGroup(item.id)}
-                aria-expanded={isOpen}
-                title={isCompact ? item.label : ''}
+                onClick={event => {
+                  const openingWithKeyboard = isCompact && event.detail === 0 && flyoutId !== item.id;
+                  toggleGroup(item.id);
+                  if (openingWithKeyboard) requestAnimationFrame(() => flyoutRef.current?.querySelector('button')?.focus());
+                }}
+                onPointerEnter={event => { if (isCompact && event.pointerType === 'mouse') showFlyout(item.id); }}
+                onPointerLeave={() => { if (isCompact) scheduleFlyoutClose(); }}
+                onKeyDown={event => {
+                  if (isCompact && event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    showFlyout(item.id);
+                    requestAnimationFrame(() => flyoutRef.current?.querySelector('button')?.focus());
+                  }
+                }}
+                aria-expanded={isCompact ? flyoutId === item.id : isOpen}
+                aria-controls={isCompact && flyoutId === item.id ? 'store-sidebar-flyout' : undefined}
                 className={`sidebar-item ${
                   isCompact ? 'sidebar-item-compact' : 'sidebar-item-expanded'
                 } ${
@@ -209,29 +269,20 @@ export default function Sidebar({ onQuickAction, isCompact = false, setIsCompact
                 }`}
               >
                 <div className={`flex items-center ${isCompact ? 'flex-col gap-1' : 'gap-2.5 min-w-0'}`}>
-                  {!isCompact && (
-                    <svg
-                      className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 shrink-0 ${
-                        isOpen ? 'rotate-90 text-slate-700' : ''
-                      }`}
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      strokeWidth={2.5}
-                    >
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-                    </svg>
-                  )}
                   <span className={`${isCompact ? 'text-lg' : 'text-sm'} leading-none shrink-0`}>
                     {<Icon name={item.icon} />}
                   </span>
                   <span className="truncate">{item.label}</span>
                 </div>
+                {isCompact ? <span className="sidebar-corner-marker" aria-hidden="true" /> :
+                  <svg className={`sidebar-group-chevron ${isOpen ? 'is-open' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
+                  </svg>}
               </button>
 
               {/* Sub-Items Tree List */}
               {isOpen && (
-                <div className="ml-4 pl-2.5 border-l-2 border-slate-100 space-y-0.5 py-0.5 animate-in fade-in duration-150">
+                <div className="space-y-0.5 py-0.5 animate-in fade-in duration-150">
                   {visibleChildren.map(child => {
                     const isChildActive = location.pathname === child.path || child.id==='products'&&isProductPricingPath(location.pathname);
                     const canQuickAdd =
@@ -252,10 +303,10 @@ export default function Sidebar({ onQuickAction, isCompact = false, setIsCompact
                         <div className="flex items-center gap-1 shrink-0">
                           {childBadge && (
                             <span
-                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none ${
+                              className={`sidebar-action-count text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none ${
                                 isChildActive
-                                  ? 'bg-white/25 text-white'
-                                  : 'bg-amber-100 text-amber-800'
+                                  ? 'sidebar-action-count-active'
+                                  : 'sidebar-action-count-alert'
                               }`}
                             >
                               {childBadge}
@@ -290,6 +341,36 @@ export default function Sidebar({ onQuickAction, isCompact = false, setIsCompact
           );
         })}
       </nav>
+
+      {isCompact && flyoutId && (() => {
+        const group = SIDEBAR_NAV.find(item => item.id === flyoutId);
+        const children = group?.children?.filter(child => isItemVisible(child, can)) || [];
+        if (!group || !children.length) return null;
+        return createPortal(
+          <div ref={flyoutRef} id="store-sidebar-flyout" className="store-sidebar-flyout"
+            style={flyoutPosition} onPointerEnter={cancelFlyoutClose} onPointerLeave={scheduleFlyoutClose}
+            onBlur={event => {
+              if (!event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== groupButtons.current[flyoutId]) setFlyoutId(null);
+            }}>
+            <div className="store-sidebar-flyout-title">{group.label}</div>
+            {children.map(child => {
+              const active = location.pathname === child.path || child.id === 'products' && isProductPricingPath(location.pathname);
+              const quick = child.quickAction && (!child.quickPerms || child.quickPerms.some(p => can(p)));
+              return <div key={child.id} className={`store-sidebar-flyout-row ${active ? 'is-active' : ''}`}>
+                <button type="button" aria-current={active ? 'page' : undefined} onClick={() => {
+                  setFlyoutId(null);
+                  navigate(child.path);
+                }}>{child.label}</button>
+                {quick && <button type="button" className="store-sidebar-flyout-add" title={child.quickTooltip || `New ${child.label}`}
+                  aria-label={child.quickTooltip || `New ${child.label}`} onClick={() => {
+                    setFlyoutId(null);
+                    onQuickAction?.(child.quickAction);
+                  }}>+</button>}
+              </div>;
+            })}
+          </div>, document.body
+        );
+      })()}
 
       {/* Interactive Drag Handle */}
       <div

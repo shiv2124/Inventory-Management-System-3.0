@@ -1,3 +1,4 @@
+import { publishAction } from '../../hooks/actionFeedback';
 import Form from '../ui/Form';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useData } from '../../context/DataContext';
@@ -50,8 +51,9 @@ export default function PRDetailsModal({ prId, onClose, onPrepare, onViewOrders,
   async function save() {
     if (lock.current) return;
     setError(''); setFieldIssue(null);
+    let reviewStatus;
     try {
-      reviewPRLines(pr, reviews);
+      reviewStatus = reviewPRLines(pr, reviews).status;
     } catch (failure) {
       setError(failure.message);
       setFieldIssue({ productId: failure.productId, field: failure.field, message: failure.message });
@@ -61,7 +63,11 @@ export default function PRDetailsModal({ prId, onClose, onPrepare, onViewOrders,
     try {
       const result = await reviewPurchaseRequisition(prId, 'REVIEW_LINES', '', null, reviews);
       if (!result.success) setError(result.message || 'Unable to save this review. Please try again.');
-      else onCloseRef.current();
+      else {
+        const message = reviewStatus === 'REJECTED' ? `PR ${pr.prNumber} rejected successfully.` : reviewStatus === 'PARTIALLY_APPROVED' ? `PR ${pr.prNumber} partially approved.` : `PR ${pr.prNumber} approved successfully.`;
+        publishAction(message, { id: prId });
+        onCloseRef.current();
+      }
     } catch (failure) { setError(failure.message || 'Unable to save this review. Please try again.'); }
     finally { lock.current = false; setBusy(false); }
   }

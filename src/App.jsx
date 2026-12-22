@@ -1,3 +1,4 @@
+import ActionNotice, { publishAction } from './hooks/actionFeedback';
 import { PRICING_PATH } from './config/pricingNavigation';
 import { PricingProvider } from './context/PricingContext';
 import { PageDataScope, usePageDataScope } from './context/PageDataScope';
@@ -23,6 +24,7 @@ import AddSupplierModal from './components/purchases/AddSupplierModal';
 import AdjustStockModal from './components/products/AdjustStockModal';
 import CreatePRModal from './components/purchases/CreatePRModal';
 import CreatePOModal from './components/purchases/CreatePOModal';
+import PreparePRModal from './components/purchases/PreparePRModal';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import SuperAdminDashboard from './components/superadmin/SuperAdminDashboard';
 
@@ -105,6 +107,7 @@ function StoreShell() {
   const [isAdjustStockOpen, setIsAdjustStockOpen] = useState(false);
   const [isCreatePROpen, setIsCreatePROpen] = useState(false);
   const [isCreatePOOpen, setIsCreatePOOpen] = useState(false);
+  const [preparingPRId, setPreparingPRId] = useState(null);
   useEffect(() => {
     setOpenActions([
       isAddUserOpen && 'addUser', isAddRoleOpen && 'addRole',
@@ -133,6 +136,7 @@ function StoreShell() {
     return <SuperAdminDashboard currentUser={currentUser} onLogout={logout} />;
   }
 
+  const quickSaved = path => ({ message, item }) => publishAction(message, { path, id: item?.id });
   function handleQuickAction(action) {
     if (action === 'add_user') setIsAddUserOpen(true);
     else if (action === 'add_role') {
@@ -146,7 +150,7 @@ function StoreShell() {
     else if (action === 'add_supplier') setIsAddSupplierOpen(true);
     else if (action === 'new_pr') setIsCreatePROpen(true);
     else if (action === 'new_po') setIsCreatePOOpen(true);
-    else if (action === 'new_grn') navigate('/purchases/inward');
+    else if (action === 'new_grn') navigate('/purchases/inward?record=1');
     else if (action === 'stock_adjustment') setIsAdjustStockOpen(true);
     else if (action === 'pos_sale') navigate('/sales/pos');
   }
@@ -174,6 +178,7 @@ function StoreShell() {
 
         <main className="page-viewport">
           <div className="page-viewport-inner">
+            <ActionNotice />
             <Suspense fallback={<div role="status" className="p-4">Loading page…</div>}>
             <Routes>
               {/* Home */}
@@ -352,6 +357,7 @@ function StoreShell() {
 
       {/* Global Quick-Create Modals */}
       <AddUserModal
+        onSaved={quickSaved('/staff/users')}
         isOpen={isAddUserOpen}
         onClose={() => setIsAddUserOpen(false)}
         onOpenAddRole={() => {
@@ -360,6 +366,7 @@ function StoreShell() {
         }}
       />
       <AddRoleModal
+        onSaved={quickSaved('/staff/roles')}
         isOpen={isAddRoleOpen}
         roleToEdit={roleToEdit}
         onClose={() => {
@@ -367,14 +374,15 @@ function StoreShell() {
           setRoleToEdit(null);
         }}
       />
-      <AddProductModal isOpen={isAddProductOpen} onClose={() => setIsAddProductOpen(false)} />
-      <AddCategoryModal isOpen={isAddDeptOpen} onClose={() => setIsAddDeptOpen(false)} forceSubCategory={false} />
-      <AddCategoryModal isOpen={isAddSubCatOpen} onClose={() => setIsAddSubCatOpen(false)} forceSubCategory={true} />
-      <AddBrandModal isOpen={isAddBrandOpen} onClose={() => setIsAddBrandOpen(false)} />
-      <AddSupplierModal isOpen={isAddSupplierOpen} onClose={() => setIsAddSupplierOpen(false)} />
-      <AdjustStockModal isOpen={isAdjustStockOpen} onClose={() => setIsAdjustStockOpen(false)} product={null} />
-      <CreatePRModal isOpen={isCreatePROpen} onClose={() => setIsCreatePROpen(false)} />
-      <CreatePOModal isOpen={isCreatePOOpen} onClose={() => setIsCreatePOOpen(false)} />
+      <AddProductModal onSaved={quickSaved('/items/products')} isOpen={isAddProductOpen} onClose={() => setIsAddProductOpen(false)} />
+      <AddCategoryModal onSaved={quickSaved('/items/categories')} isOpen={isAddDeptOpen} onClose={() => setIsAddDeptOpen(false)} forceSubCategory={false} />
+      <AddCategoryModal onSaved={quickSaved('/items/subcategories')} isOpen={isAddSubCatOpen} onClose={() => setIsAddSubCatOpen(false)} forceSubCategory={true} />
+      <AddBrandModal onSaved={quickSaved('/items/brands')} isOpen={isAddBrandOpen} onClose={() => setIsAddBrandOpen(false)} />
+      <AddSupplierModal onSaved={quickSaved('/purchases/suppliers')} isOpen={isAddSupplierOpen} onClose={() => setIsAddSupplierOpen(false)} />
+      <AdjustStockModal onSaved={quickSaved('/inventory/stock')} isOpen={isAdjustStockOpen} onClose={() => setIsAdjustStockOpen(false)} product={null} />
+      <CreatePRModal onSaved={quickSaved('/purchases/requisitions')} isOpen={isCreatePROpen} onClose={() => setIsCreatePROpen(false)} />
+      <CreatePOModal onSaved={quickSaved('/purchases/orders')} isOpen={isCreatePOOpen} onClose={() => setIsCreatePOOpen(false)} onPreparePR={pr => { setIsCreatePOOpen(false); setPreparingPRId(pr.id); }} />
+      {preparingPRId && <PreparePRModal prId={preparingPRId} onClose={() => setPreparingPRId(null)} />}
     </div>
   );
 }

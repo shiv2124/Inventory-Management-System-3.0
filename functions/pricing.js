@@ -1,5 +1,5 @@
 import {payloadIssue} from './fieldPolicy.js';
-import { purchaseCostIssue } from './purchaseCost.js';
+import { purchaseCostIssue, receiptMrpIssue } from './purchaseCost.js';
 import { may, minimumMargin, stockSummary, stockEligibility, marginPercent } from './pricingPolicy.js';
 import { reviewPRLines, reservePR, prAllocation, isApprovedPR } from './prAllocation.js';
 import { supplierOrderIssue } from './supplierProducts.js';
@@ -68,6 +68,7 @@ export async function handleInventoryAction(db, uid, data) {
     return Object.fromEntries(rows(products).map(product=>[product.id,stockSummary(batchMap[product.id]?.groups||{},costMap[product.id]?.layers||{},priceMap[product.id]?.pricePaise,minimumMargin(product,rows(categories),policyMap),today(),Number(product.stockQuantity)||0)]));
   }
   if (action === 'receive') return receive(db, actor, data);
+  if (action === 'spotPurchase') return spotPurchase(db, actor, data);
   if (action === 'dispatchStatus') {
     if(!['purchases_view','po_create','po_approve'].some(p=>may(actor,p)))fail('Purchasing access denied.','permission-denied');
     const snap=await db.doc(`purchase_order_dispatches/${identifier(data.poId)}`).get();
@@ -131,23 +132,7 @@ export async function handleInventoryAction(db, uid, data) {
       return { success: true, message: 'Active selling price saved. Stock is checked against its MRP, expiry and margin policy.' };
     });
   }
-  if (action === 'allowMargin') {
-    requirePerm(actor, 'margin_exceptions'); requirePerm(actor, 'margin_view'); requirePerm(actor, 'products_view_cost');
-    const productId = identifier(data.productId), layerId = identifier(data.layerId);
-    const validUntil=data.validUntil||today();
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(validUntil)||Number.isNaN(Date.parse(validUntil))||new Date(validUntil+'T00:00:00Z').toISOString().slice(0,10)!==validUntil||validUntil<today())fail('Enter a valid exception expiry date, today or later.');
-    return transactionFor(db,actor,async tx => {
-      const ref = db.doc(`inventory_costs/${productId}`), layers = await tx.get(ref);
-      const product = await tx.get(db.doc(`products/${productId}`)), price = await tx.get(db.doc(`retail_prices/${productId}`));
-      const categories = rows(await tx.get(db.collection('categories'))), policies = rows(await tx.get(db.collection('margin_policies')));
-      const rule = minimumMargin({ ...product.data(), id: productId }, categories, Object.fromEntries(policies.map(p => [p.id, p])));
-      if (!layers.data()?.layers?.[layerId] || !price.data()?.pricePaise || rule.minimum === null) fail('Load the current price, policy and receipt before approving an exception.');
-      const next = structuredClone(layers.data().layers);
-      next[layerId].exception = { pricePaise: price.data().pricePaise, minimum: rule.minimum, approvedBy: uid, validUntil };
-      tx.update(ref, { layers: next });
-      return { success: true, message: 'Receipt-specific margin exception approved. MRP and expiry checks still apply.' };
-    });
-  }
+  if (action === 'allowMargin') fail('Stock below the minimum margin cannot be approved for sale.');
   fail('Unknown inventory operation.', 'invalid-argument');
 }
 
@@ -254,6 +239,102 @@ async function inspectStock(db, actor, productId) {
   };
 }
 
+// Direct purchases use the same batch identity and receipt layers as PO receiving.
+async function spotPurchase(db, actor, data) {
+  requirePerm(actor, 'spot_purchase');
+  const operationId = identifier(data.operationId), supplierId = identifier(data.supplierId);
+  const invoiceNumber = String(data.invoiceNumber || '').trim(), invoiceDate = data.invoiceDate;
+  const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') &&
+    Number.isFinite(Date.parse(value)) && new Date(value+'T00:00:00Z').toISOString().slice(0,10) === value;
+  if (!invoiceNumber || invoiceNumber.length > 40 || !validDate(invoiceDate)) fail('Enter a valid bill number and receipt date.');
+  if (!Array.isArray(data.items) || !data.items.length || data.items.length > 100) fail('Add valid products.');
+  const seen = new Set();
+  const lines = data.items.map(item => {
+    const productId = identifier(item.productId), quantity = Number(item.quantity), costIssue = purchaseCostIssue(item.unitCost);
+    if (seen.has(productId) || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100000) fail('Enter unique products with valid quantities.');
+    seen.add(productId);
+    if (costIssue) fail(costIssue);
+    const unitCostPaise = cents(item.unitCost);
+    if (!Array.isArray(item.expiryGroups) || !item.expiryGroups.length || item.expiryGroups.length > 100) fail('Enter expiry groups.');
+    const groups = item.expiryGroups.map(group => {
+      const qty = Number(group.quantity), mrpPaise = cents(group.mrp);
+      const mrpIssue = receiptMrpIssue(group.mrp, item.unitCost, group.mrpConfirmed);
+      if (mrpIssue) fail(mrpIssue);
+      if (!Number.isSafeInteger(qty) || qty < 1) fail('Enter a positive whole batch quantity.');
+      if (!validDate(group.expiryDate) || group.expiryDate < today()) fail('Enter a valid expiry date today or later.');
+      return { quantity: qty, mrpPaise, expiryDate: group.expiryDate };
+    });
+    if (groups.reduce((sum,g) => sum+g.quantity,0) !== quantity) fail('Batch quantities must equal inward quantity.');
+    return { productId, quantity, unitCostPaise, groups };
+  });
+  return transactionFor(db, actor, async tx => {
+    const receiptRef = db.doc(`goods_receipts/${actor.uid}_${operationId}`), previous = await tx.get(receiptRef);
+    if (previous.exists) return { success:true, grnNumber:previous.data().grnNumber, message:'This spot purchase was already recorded.' };
+    const supplier = await tx.get(db.doc(`suppliers/${supplierId}`));
+    const issue = supplierOrderIssue(supplier.data(), lines);
+    if (issue) fail(issue);
+    const poCounterRef = db.doc('counters/po'), grnCounterRef = db.doc('counters/grn');
+    const poCounter = await tx.get(poCounterRef), grnCounter = await tx.get(grnCounterRef);
+    const poValue = (poCounter.data()?.value || 0)+1, grnValue = (grnCounter.data()?.value || 0)+1;
+    const now = new Date().toISOString(), year = today().slice(0,4);
+    const poId = `spot_${actor.uid}_${operationId}`, poNumber = `SPOT-${year}-${String(poValue).padStart(5,'0')}`;
+    const grnNumber = `GRN-${year}-${String(grnValue).padStart(5,'0')}`;
+    const prepared = [];
+    for (const line of lines) {
+      const id = line.productId, productRef = db.doc(`products/${id}`), product = await tx.get(productRef);
+      if (!product.exists || product.data().status !== 'ACTIVE') fail('Select active products.');
+      const stockRef = db.doc(`receipt_stock/${id}`), batchRef = db.doc(`batch_stock/${id}`), labelRef = db.doc(`batch_labels/${id}`);
+      const stock = await tx.get(stockRef), batch = await tx.get(batchRef), labels = await tx.get(labelRef);
+      const layers = structuredClone(stock.data()?.layers || {}), groups = structuredClone(batch.data()?.groups || {}), labelGroups = structuredClone(labels.data()?.groups || {});
+      const allocations = [];
+      for (const group of line.groups) {
+        const batchId = await hash([id,group.mrpPaise,group.expiryDate]);
+        const layerId = await hash([receiptRef.id,batchId]);
+        const prefix = String(product.data().sku || id).toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12) || 'PRODUCT';
+        const batchNumber = `B-${prefix}-${batchId.slice(-10).toUpperCase()}`;
+        groups[batchId] = {id:batchId, quantity:(groups[batchId]?.quantity || 0)+group.quantity};
+        labelGroups[batchId] = {id:batchId, batchNumber, mrpPaise:group.mrpPaise, expiryDate:group.expiryDate};
+        layers[layerId] = {batchId, quantity:(layers[layerId]?.quantity || 0)+group.quantity, receivedQuantity:(layers[layerId]?.receivedQuantity || 0)+group.quantity,
+          receivedAt:now, expiryDate:group.expiryDate, grnId:receiptRef.id, grnNumber, poId, poNumber, supplierName:supplier.data().name, invoiceNumber};
+        allocations.push({batchId,batchNumber,quantity:group.quantity,expiryDate:group.expiryDate,mrp:group.mrpPaise/100});
+      }
+      prepared.push({line, productRef, product:product.data(), stockRef,batchRef,labelRef,layers,groups,labelGroups,allocations});
+    }
+    const items = prepared.map(p => ({productId:p.line.productId,productName:p.product.name,sku:p.product.sku || '',barcode:p.product.barcode || '',
+      orderQty:p.line.quantity,receivedQty:p.line.quantity,damagedQty:0,unitCost:p.line.unitCostPaise/100,subtotal:p.line.quantity*p.line.unitCostPaise/100}));
+    const publicItems = items.map(({unitCost,subtotal,...item}) => item);
+    const totalQty = items.reduce((s,i)=>s+i.orderQty,0);
+    const po = {id:poId,poNumber,supplierId,supplierName:supplier.data().name,supplierGstin:supplier.data().gstin || '',
+      paymentTerms:'Cash on Delivery',expectedDeliveryDate:invoiceDate,deliveryNotes:'Direct spot purchase',items,receivingItems:publicItems,
+      unitCosts:Object.fromEntries(items.map(i=>[i.productId,Math.round(i.unitCost*100)])),totalQty,totalReceivedQty:totalQty,
+      totalAmount:items.reduce((s,i)=>s+i.subtotal,0),status:'COMPLETED',createdBy:actor.name || 'Staff',createdByUid:actor.uid,createdAt:now};
+    const operation = {type:'GRN',id:receiptRef.id};
+    for (const p of prepared) {
+      const id=p.line.productId, quantity=(Number(p.product.stockQuantity)||0)+p.line.quantity;
+      tx.set(p.stockRef,{productId:id,layers:p.layers,quantity:Object.values(p.layers).reduce((s,l)=>s+l.quantity,0),lastOperation:operation,updatedAt:now});
+      tx.set(p.batchRef,{productId:id,groups:p.groups,quantity:Object.values(p.groups).reduce((s,g)=>s+g.quantity,0),lastOperation:operation,updatedAt:now});
+      tx.set(p.labelRef,{productId:id,groups:p.labelGroups});
+      tx.update(p.productRef,{stockQuantity:quantity,lastStockOperation:operation,updatedAt:now});
+      tx.set(db.doc(`receipt_pricing_requests/${id}`),{productId:id,productName:p.product.name,status:'PENDING',reason:'RECEIPT_PRICING_REVIEW',updatedAt:now});
+      tx.create(db.doc(`stock_movements/${receiptRef.id}_${id}`),{productId:id,productName:p.product.name,deltaQuantity:p.line.quantity,balanceAfter:quantity,
+        type:'PURCHASE_INWARD',referenceId:grnNumber,userId:actor.uid,userName:actor.name || 'Staff',createdAt:now,
+        batchAllocations:p.allocations.map(({mrp,...allocation})=>allocation)});
+    }
+    const receivedItems=prepared.map(p=>({productId:p.line.productId,productName:p.product.name,receivedQty:p.line.quantity,damagedQty:0,
+      batchAllocations:p.allocations.map(({mrp,...allocation})=>allocation)}));
+    tx.create(db.doc(`purchase_orders/${poId}`),po);
+    tx.create(db.doc(`purchase_order_receiving/${poId}`),{id:poId,poNumber,supplierId,supplierName:po.supplierName,items:publicItems,
+      totalQty,totalReceivedQty:totalQty,status:'COMPLETED',createdAt:now,createdByUid:actor.uid});
+    tx.create(db.doc(`grn_mrp/${receiptRef.id}`),{groups:Object.fromEntries(prepared.flatMap(p=>p.allocations.map(g=>[g.batchId,{mrp:g.mrp,batchNumber:g.batchNumber}])))});
+    tx.create(receiptRef,{id:receiptRef.id,grnNumber,poId,poNumber,supplierId,supplierName:po.supplierName,invoiceNumber,invoiceDate,
+      notes:String(data.notes || '').slice(0,250),receivedItems,quantityByProduct:Object.fromEntries(items.map(i=>[i.productId,i.receivedQty])),
+      batchCredits:Object.fromEntries(items.map(i=>[i.productId,i.receivedQty])),totalAcceptedQty:totalQty,totalDamagedQty:0,status:'VERIFIED',
+      receivedBy:actor.name || 'Staff',receivedByUid:actor.uid,createdAt:now});
+    tx.set(poCounterRef,{value:poValue,updatedAt:now}); tx.set(grnCounterRef,{value:grnValue,updatedAt:now});
+    return {success:true,grnNumber,message:`Spot purchase ${grnNumber} recorded successfully.`};
+  });
+}
+
 async function receive(db, actor, data) {
   requirePerm(actor, 'grn_create'); requirePerm(actor, 'mrp_record');
   // The receiving projection intentionally omits costs. Without the explicit
@@ -284,6 +365,8 @@ async function receive(db, actor, data) {
       if (!Array.isArray(input.expiryGroups) || input.expiryGroups.length > accepted) fail('Enter quantity groups for accepted units.');
       const rawGroups = await Promise.all(input.expiryGroups.map(async g => {
         if (!Number.isSafeInteger(Number(g.quantity)) || Number(g.quantity) <= 0) fail('Each expiry group needs a positive whole quantity.');
+        const mrpIssue = receiptMrpIssue(g.mrp, order.unitCost, g.mrpConfirmed);
+        if (mrpIssue) fail(mrpIssue);
         const mrpPaise = g.mrp === '' || g.mrp == null ? 0 : cents(g.mrp), expiryDate = g.expiryDate || '';
         if (expiryDate && (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate) || Number.isNaN(Date.parse(expiryDate)) || new Date(expiryDate+'T00:00:00Z').toISOString().slice(0,10) !== expiryDate)) fail('Enter a valid expiry date.');
         if (expiryDate && expiryDate < today()) fail('Expiry date cannot be in the past.');
@@ -300,7 +383,6 @@ async function receive(db, actor, data) {
       for (const group of groups) {
         if (!group.expiryDate) fail('Expiry date is required for every accepted stock group.');
         if (!group.mrpPaise) fail('Enter the printed MRP for accepted stock.');
-        if (group.mrpPaise < cents(order.unitCost)) fail('Printed MRP cannot be lower than the purchase cost for this PO. Check the package label.');
         const layerId = await hash([grnRef.id,group.id]);
         const skuPrefix = String(product.data().sku || productId).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12) || 'PRODUCT';
         const batchNumber = `B-${skuPrefix}-${group.id.slice(-10).toUpperCase()}`;

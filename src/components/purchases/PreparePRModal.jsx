@@ -1,3 +1,4 @@
+import { publishAction } from '../../hooks/actionFeedback';
 import { purchaseUnitCost, purchaseCostIssue } from '../../utils/purchaseCost';
 import { useCallback, useRef, useState } from 'react';
 import { useData } from '../../context/DataContext';
@@ -92,6 +93,7 @@ export default function PreparePRModal({ prId, onClose }) {
         created++;
         setAssignments(current => Object.fromEntries(Object.entries(current).filter(([, selection]) => selection.supplierId !== supplierId)));
       }
+      publishAction(`${created} PO${created === 1 ? '' : 's'} submitted for approval.`, { path: '/purchases/orders' });
       onClose();
     } catch (error) { setMessage(`${created} supplier PO(s) saved. ${error.message} Successful orders remain linked; retry only the products still unallocated.`); }
     finally { lock.current = false; setBusy(false); }

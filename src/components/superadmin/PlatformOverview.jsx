@@ -1,17 +1,11 @@
-import Icon from '../ui/Icon';
+import MetricButton from '../dashboard/MetricButton';
+import AccountStatusBadge from '../ui/AccountStatusBadge';
 
 export default function PlatformOverview({ stores, counts, activeStores, pausedStores, activeUserCount, formatDate, initials, onStores, onActiveStores, onUsers, onOpen }) {
   return <>
-    <section className="sa-overview-welcome"><div><h2>Platform activity</h2><p>Store accounts and active users at a glance.</p></div></section>
-    <section className="sa-metrics" aria-label="Platform metrics">
-      <button type="button" className="sa-metric-card" onClick={onActiveStores}>
-        <div className="sa-metric-icon indigo"><Icon name="building" /></div>
-        <div><span>Active stores</span><strong>{activeStores}</strong><small>{pausedStores ? `${pausedStores} paused` : 'Active store accounts'}</small></div>
-      </button>
-      <button type="button" className="sa-metric-card" onClick={onUsers}>
-        <div className="sa-metric-icon teal"><Icon name="users" /></div>
-        <div><span>Active user seats</span><strong>{activeUserCount}</strong><small>Across all store accounts</small></div>
-      </button>
+    <section className="dashboard-metrics" aria-label="Platform metrics">
+      <MetricButton label="Active stores" value={activeStores} detail={pausedStores ? `${pausedStores} paused` : 'Active store accounts'} icon="building" tone="blue" onClick={onActiveStores} />
+      <MetricButton label="Active user seats" value={activeUserCount} detail="Across all store accounts" icon="users" tone="green" onClick={onUsers} />
     </section>
     <section className="sa-overview-directory sa-panel" aria-labelledby="sa-overview-accounts-title">
       <header className="sa-overview-directory-heading">
@@ -24,7 +18,7 @@ export default function PlatformOverview({ stores, counts, activeStores, pausedS
             <span className="sa-store-avatar">{initials(store.name)}</span>
             <span className="sa-overview-store-name"><strong>{store.name || store.id}</strong><small>{formatDate(store.createdAt)}</small></span>
             <span className="sa-overview-seats">{counts[store.id] || 0} active users</span>
-            <span className={`sa-status ${store.status === 'PAUSED' ? 'paused' : 'active'}`}><i />{store.status === 'PAUSED' ? 'Paused' : 'Active'}</span>
+            <AccountStatusBadge status={!store.status || store.status === 'ACTIVE' ? 'ACTIVE' : 'DEACTIVATED'} />
           </button>
         )}
       </div> : <div className="sa-overview-empty">No store accounts yet. Use Add store to create your first account.</div>}

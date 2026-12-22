@@ -12,7 +12,7 @@
   background: var(--sa-bg);
   color: var(--sa-text);
   font-family: var(--app-font-family, system-ui, sans-serif);
-  font-size: 13px;
+  font-size: inherit;
 }
 .sa-shell * { box-sizing: border-box; }
 .sa-sidebar {
@@ -194,7 +194,11 @@
 .sa-form-icon { display: grid; width: 31px; height: 31px; place-items: center; border-radius: 9px; background: var(--sa-bg-202f55, #202f55); color: var(--sa-fg-9cafff, #9cafff); }
 .sa-form-icon .icon { width: 17px; }
 .sa-form { display: grid; gap: 12px; padding: 0 18px 18px; }
-.sa-page-onboarding > .sa-onboard-panel { max-width: 1040px; margin: 0 auto; }
+.sa-page-onboarding > .sa-onboard-panel {
+  max-width: 1040px;
+  margin-inline: auto;
+  margin-block-start: var(--page-gap);
+}
 .sa-page-onboarding .sa-form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px 18px; padding: 4px 22px 22px; }
 .sa-page-onboarding .sa-form-section, .sa-page-onboarding .sa-submit, .sa-page-onboarding .sa-privacy-note { grid-column: 1 / -1; }
 .sa-page-onboarding .sa-form-section:not(:first-child) { margin-top: 3px; }
@@ -284,7 +288,7 @@
   .sa-nav button, .sa-shell-compact .sa-nav button { min-height: 38px; justify-content: center; gap: 6px; padding: 0 5px; font-size: 11px; }
   .sa-nav .icon { width: 15px; }
   .sa-shell-compact .sa-nav button span { display: inline; }
-  .sa-shell { display: block; }
+
   .sa-content, .sa-shell-compact .sa-content { width: 100%; margin: 0; }
   .sa-topbar { height: 54px; padding: 0 13px; }
   .sa-topbar-left { gap: 9px; }
@@ -619,7 +623,7 @@ button.sa-metric-card:focus-visible { outline: 2px solid #2563eb; outline-offset
 .sa-store-detail-modal > header { padding: 1rem 1.5rem; }
 .sa-store-detail-modal > header h2 { font-size: var(--page-title-size); font-weight: 700; }
 .sa-icon-button:hover, .sa-sidebar-toggle:hover { background: var(--raised-color); color: var(--text-color); }
-.sa-shell :is(button, input, textarea):not(:is(.form-input, .search-input, .list-control, .dropdown-trigger, .button-primary, .button-secondary, .pagination-button)):focus-visible,
+.sa-page-onboarding :is(button, input, textarea):not(:is(.form-input, .search-input, .list-control, .dropdown-trigger, .button-primary, .button-secondary, .pagination-button)):focus-visible,
 .sa-store-detail-modal button:focus-visible {
   outline: 2px solid var(--primary-color); outline-offset: 2px;
 }
@@ -816,4 +820,38 @@ button.sa-metric-card {
   .sa-page-overview button.sa-metric-card { min-height: 6rem; padding: .875rem; }
   .sa-overview-directory-heading, .sa-overview-store { padding: .875rem; }
   .sa-overview-seats { display: none; }
+}
+
+/* Keep platform chrome on the same theme tokens as the store workspace. */
+.sa-shell .sa-sidebar-footer {
+  margin: auto .625rem .625rem;
+  background: var(--raised-color);
+  border-color: var(--border-color);
+}
+.sa-shell .sa-sidebar-footer strong { color: var(--text-color); font-size: var(--body-font-size); }
+.sa-shell .sa-sidebar-footer small { color: var(--muted-text-color); }
+.sa-accounts-panel .data-table :where(thead) { background: var(--raised-color); }
+
+.sa-form .sa-password-field { gap: 4px; }
+.sa-form .sa-password-example {
+  font-size: 11px;
+  line-height: 1.4;
+  font-weight: 400;
+  color: var(--muted-text-color);
+}
+
+.store-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; }
+.store-delete-action { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 5px; color: #e11d48; font-size: 11px; font-weight: 600; cursor: pointer; }
+.store-delete-action:hover { background: var(--raised-color); }
+.store-action-dialog { width: min(440px, 100%); border: 1px solid var(--border-color); border-radius: 16px; background: var(--surface-color); color: var(--text-color); padding: 22px; box-shadow: 0 16px 50px #0003; }
+.store-action-dialog header, .store-action-dialog footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.store-action-dialog h2 { font-size: 18px; font-weight: 700; }
+.store-action-dialog form { display: grid; gap: 14px; margin-top: 14px; font-size: var(--body-font-size); }
+.store-action-dialog label { display: grid; gap: 6px; }
+.store-action-dialog footer { justify-content: flex-end; }
+
+.sa-page-onboarding .sa-submit {
+  position: sticky;
+  bottom: 8px;
+  z-index: 2;
 }

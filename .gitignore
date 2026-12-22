@@ -19,7 +19,9 @@ dist-ssr
 !.env.example
 *.zip
 # Demo inventory values and local design exports are not part of the public source repo.
-/docs/
+/docs/*
+!/docs/UI_COMPONENTS_AND_INTERACTIONS.md
+*firebase-adminsdk*.json
 /docs/Existing_Stock_Demo_Values.csv
 /outputs/
 # Local previews, audit snapshots and downloaded verification tools.
@@ -37,3 +39,4 @@ temp/
 *.sln
 *.sw?
 .env*
+/output/playwright/

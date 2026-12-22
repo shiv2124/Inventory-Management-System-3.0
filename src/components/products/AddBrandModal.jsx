@@ -1,3 +1,4 @@
+import { finishAction } from '../../hooks/actionFeedback';
 import Form from '../ui/Form';
 import Icon from '../ui/Icon';
 import ModalCloseButton from '../ui/ModalCloseButton';
@@ -9,6 +10,8 @@ import { useData } from '../../context/DataContext';
 import { useAuth } from '../../context/AuthContext';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import CustomSelect from '../common/CustomSelect';
+import AddCategoryModal from './AddCategoryModal';
+import { suggestedBrandCategoryIds } from '../../data/catalogPolicy';
 
 const ORIGIN_OPTIONS = [
   { value: 'India', label: 'Domestic / Indian Brand' },
@@ -16,19 +19,23 @@ const ORIGIN_OPTIONS = [
   { value: 'In-House Private Label', label: 'In-House / Store Brand (e.g. PulseStore Fresh)' },
 ];
 
-export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onSuccess = null, initialName = '' }) {
-  const { addBrand, editBrand } = useData();
+export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onSuccess = null, initialName = '', presetCategoryId = '', onSaved }) {
+  const { categories, products, addBrand, editBrand } = useData();
   const { currentUser, can } = useAuth();
   const modalRef = useRef(null);
   const nameRef = useRef(null);
+  const categoryRef = useRef(null);
   const originRef = useRef(null);
   const submitRef = useRef(null);
-  useModalFocusTrap(isOpen, onClose, modalRef, nameRef);
+  const [categoryDraft, setCategoryDraft] = useState(null);
+  const [returnToCategories, setReturnToCategories] = useState(false);
+  useModalFocusTrap(isOpen && categoryDraft === null, onClose, modalRef, returnToCategories ? categoryRef : nameRef);
 
   const isEditing = Boolean(brandToEdit && brandToEdit.id);
 
   const [name, setName] = useState('');
   const [origin, setOrigin] = useState('India');
+  const [categoryIds, setCategoryIds] = useState([]);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -40,15 +47,18 @@ export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onS
       if (brandToEdit) {
         setName(brandToEdit.name || '');
         setOrigin(brandToEdit.origin || 'India');
+        setCategoryIds(suggestedBrandCategoryIds(brandToEdit, products, categories).slice(0, 3));
       } else {
         setName(initialName || '');
+        setCategoryIds(presetCategoryId ? [presetCategoryId] : []);
         setOrigin('India');
       }
       setError('');
       setSuccess('');
+      setReturnToCategories(false);
     }
     wasOpenRef.current = isOpen;
-  }, [isOpen, brandToEdit, initialName]);
+  }, [isOpen, brandToEdit, initialName, presetCategoryId]);
 
   if (!isOpen) return null;
 
@@ -65,30 +75,31 @@ export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onS
       return;
     }
 
+    if (!categoryIds.length) { setError('Select at least one category for this brand.'); categoryRef.current?.focus(); return; }
+
     setIsSubmitting(true);
     try {
       const res = isEditing
         ? await editBrand(brandToEdit.id, {
             name: name.trim(),
+            categoryId: categoryIds[0],
+            categoryIds,
             origin: origin.trim() || 'India'
           })
         : await addBrand(
             {
               name: name.trim(),
+              categoryId: categoryIds[0],
+              categoryIds,
               origin: origin.trim() || 'India'
             },
             currentUser
           );
 
       if (res.success) {
-        setSuccess(res.message);
-        if (onSuccess && res.item) {
-          onSuccess(res.item);
-        }
-        setTimeout(() => {
-          setIsSubmitting(false);
-          onClose();
-        }, 700);
+        setIsSubmitting(false);
+        finishAction({ message: res.message, onClose, onSaved, onSuccess, item: res.item });
+        return;
       } else {
         setError(res.message || 'Failed to save brand.');
         setIsSubmitting(false);
@@ -100,6 +111,7 @@ export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onS
   }
 
   return (
+    <>
     <ModalPortal onClose={onClose}>
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
       <div ref={modalRef} className="bg-white rounded-2xl max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto w-full p-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
@@ -146,7 +158,7 @@ export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onS
               onKeyDown={e => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
-                  originRef.current?.focus();
+                  categoryRef.current?.focus();
                 }
               }}
               className="w-full placeholder:text-slate-400"
@@ -154,8 +166,22 @@ export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onS
           </div>
 
           <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Categories <span className="text-rose-500">*</span></label>
+            <CustomSelect ref={categoryRef} searchable multiple menuPlacement="floating" ariaLabel="Brand categories"
+              value={categoryIds} onChange={val => { if (val.length <= 3) setCategoryIds(val); else setError('Select up to 3 categories.'); }}
+              selectionLabel={categoryIds.map(id => categories.find(c => c.id === id)?.name).filter(Boolean).join(', ')}
+              onSelectAndNext={() => originRef.current?.focus()}
+              placeholder="Select categories..."
+              createLabel={categoryIds.length < 3 && (can('categories_create') || can('categories_propose')) ? 'Create category' : ''}
+              createWhenNoMatch
+              onCreateCustom={setCategoryDraft}
+              options={categories.filter(c => !c.parentId && c.status !== 'REJECTED').map(c => ({
+                value: c.id, label: c.name + (c.status === 'PENDING_APPROVAL' ? ' (Pending Approval)' : '')
+              }))} />
+          </div>
+          <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Brand Origin / Category
+              Brand Origin
             </label>
             <CustomSelect
               ref={originRef}
@@ -168,7 +194,7 @@ export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onS
           </div>
 
           {/* Actions */}
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+          <div className="sticky-form-actions flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
             
             <button
               ref={submitRef}
@@ -185,5 +211,16 @@ export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onS
       </div>
     </div>
     </ModalPortal>
+    <AddCategoryModal
+      isOpen={categoryDraft !== null}
+      initialName={categoryDraft || ''}
+      submitNameOnEnter
+      onClose={() => { setReturnToCategories(true); setCategoryDraft(null); }}
+      onSuccess={category => {
+        if (category?.id) setCategoryIds(previous => [...new Set([...previous, category.id])].slice(0, 3));
+        setCategoryDraft(null);
+      }}
+    />
+    </>
   );
 }

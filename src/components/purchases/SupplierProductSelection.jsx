@@ -1,3 +1,4 @@
+import { matchesDetails, productDetailValues } from '../../utils/detailSearch';
 import { useRef, useState } from 'react';
 import usePaginatedList from '../../hooks/usePaginatedList';
 import { supplierProductCategory, supplierProductMetadata } from '../../utils/supplierProducts';
@@ -32,7 +33,7 @@ export default function SupplierProductSelection({ products, brands, categories,
   });
   // Keep old unavailable assignments visible and removable; never silently drop saved IDs.
   selectedIds.filter(id => !products.some(product => product.id === id)).forEach(id => rows.push({ id, name: 'Unavailable product', sku: id, brandKey: '', categoryKey: '', brandName: '—', categoryName: '—', unavailable: true }));
-  const matchesSearch = product => [product.name, product.sku, product.barcode, product.brandName, product.categoryName].some(value => normalize(value).includes(normalize(search)));
+  const matchesSearch = product => matchesDetails(search, productDetailValues(product, categories), product.brandName, product.categoryName);
   const matchesBrand = product => !brandFilters.length || brandFilters.includes(product.brandKey);
   const matchesCategory = product => !categoryFilters.length || categoryFilters.includes(product.categoryKey);
   const filtered = rows.filter(product => matchesSearch(product) && matchesBrand(product) && matchesCategory(product));

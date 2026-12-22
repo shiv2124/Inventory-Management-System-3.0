@@ -1,3 +1,5 @@
+import { publishAction } from '../../hooks/actionFeedback';
+import { matchesDetails } from '../../utils/detailSearch';
 import usePaginatedList from '../../hooks/usePaginatedList';
 import Pagination,{SortSelect} from '../ui/Pagination';
 import SearchInput from '../ui/SearchInput';
@@ -82,7 +84,7 @@ export default function ApprovalsQueue() {
     return true;
   });
 
-  const approvalList=usePaginatedList(displayList.filter(r=>`${r.title} ${r.submittedBy}`.toLowerCase().includes(query.trim().toLowerCase())),{resetKey:JSON.stringify([query,filter]),sortOptions:[{value:'newest',label:'Newest first',field:'submittedAt',type:'date',direction:'desc'},{value:'title',label:'Title A–Z',field:'title'}]});
+  const approvalList=usePaginatedList(displayList.filter(r=>matchesDetails(query,r.title,r.submittedBy,r.type,r.status,r.submittedAt,r.submittedRoleName,r.rejectionReason,r.itemData?.name,r.itemData?.email,r.itemData?.sku,r.itemData?.brand,r.itemData?.description)),{resetKey:JSON.stringify([query,filter]),sortOptions:[{value:'newest',label:'Newest first',field:'submittedAt',type:'date',direction:'desc'},{value:'title',label:'Title A–Z',field:'title'}]});
 
   // Handle Approve
   async function handleApprove(approvalId) {
@@ -97,6 +99,9 @@ export default function ApprovalsQueue() {
       });
       if (res && res.success === false) {
         setActionError(res.message || 'Unable to approve request.');
+      } else {
+        const request = displayList.find(item => item.id === approvalId);
+        publishAction(`${request?.title || 'Request'} approved successfully.`);
       }
     } catch (err) {
       setActionError(err.message || 'Unable to approve request. Please try again.');
@@ -128,6 +133,8 @@ export default function ApprovalsQueue() {
         setActionError(res.message || 'Unable to reject request.');
         return;
       }
+      const request = displayList.find(item => item.id === approvalId);
+      publishAction(`${request?.title || 'Request'} rejected.`);
       setRejectingId(null);
       setReason('');
       setReasonError(false);

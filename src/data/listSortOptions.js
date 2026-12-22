@@ -19,8 +19,8 @@ export const MOVEMENT_SORTS = [
   ...dates,
   { value: 'quantity', label: 'Quantity change: high to low', field: 'deltaQuantity', type: 'number', direction: 'desc' },
 ];
-export const PR_SORTS = [{ value: 'product', label: 'Product A–Z', field: item => item.items?.[0]?.productName || '' }, ...dates, { value: 'number', label: 'PR number', field: 'prNumber' }, { value: 'requester', label: 'Requested by A–Z', field: 'createdBy' }];
-export const PO_SORTS = [{ value: 'supplier', label: 'Supplier A–Z', field: 'supplierName' }, ...dates, { value: 'number', label: 'PO number', field: 'poNumber' },
+export const PR_SORTS = [...dates, { value: 'product', label: 'Product A–Z', field: item => item.items?.[0]?.productName || '' }, { value: 'number', label: 'PR number', field: 'prNumber' }, { value: 'requester', label: 'Requested by A–Z', field: 'createdBy' }];
+export const PO_SORTS = [...dates, { value: 'supplier', label: 'Supplier A–Z', field: 'supplierName' }, { value: 'product', label: 'Product A–Z', field: item => item.items?.[0]?.productName || '' }, { value: 'number', label: 'PO number', field: 'poNumber' },
   { value: 'value-high', label: 'Order value: high to low', field: 'totalAmount', type: 'number', direction: 'desc' },
   { value: 'value-low', label: 'Order value: low to high', field: 'totalAmount', type: 'number' },
 ];

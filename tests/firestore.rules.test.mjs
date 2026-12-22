@@ -18,7 +18,7 @@ import { createSparkGateway } from '../src/services/sparkGateway.js';
 const projectId='demo-pulsestore-rules';
 const host=process.env.FIRESTORE_EMULATOR_HOST||'127.0.0.1:8185';
 if(!/^(127\.0\.0\.1|localhost):\d+$/.test(host))throw new Error('Rules tests require a localhost emulator.');
-const [hostname,port]=host.split(':'), clients=[],storeId='rules-test-store',tenantDbs=new WeakSet();
+const [hostname,port]=host.split(':'), clients=[],clientByUid=new Map(),storeId='rules-test-store',tenantDbs=new WeakSet();
 process.env.FIRESTORE_EMULATOR_HOST=host;
 function doc(parent,...segments){return tenantDbs.has(parent)&&!['users','stores','store_accounts','store_memberships'].includes(String(segments[0]))?firestoreDoc(parent,'stores',storeId,...segments):firestoreDoc(parent,...segments);}
 function collection(parent,...segments){return tenantDbs.has(parent)&&!['users','stores','store_accounts','store_memberships'].includes(String(segments[0]))?firestoreCollection(parent,'stores',storeId,...segments):firestoreCollection(parent,...segments);}
@@ -26,7 +26,7 @@ const requireBackend=createRequire(new URL('../functions/package.json',import.me
 const {initializeApp:initializeAdmin,deleteApp:deleteAdmin}=requireBackend('firebase-admin/app');
 const {getFirestore:getAdminFirestore}=requireBackend('firebase-admin/firestore');
 const adminApp=initializeAdmin({projectId},'rules-verification'),adminDb=getAdminFirestore(adminApp);
-function client(uid){const app=initializeApp({projectId,apiKey:'demo-only',appId:'demo-only'},uid);const db=getFirestore(app);connectFirestoreEmulator(db,hostname,Number(port),{mockUserToken:{sub:uid}});setTenantProfile({storeId});tenantDbs.add(db);clients.push({app,db});return db;}
+function client(uid){if(clientByUid.has(uid))return clientByUid.get(uid);const app=initializeApp({projectId,apiKey:'demo-only',appId:'demo-only'},uid);const db=getFirestore(app);connectFirestoreEmulator(db,hostname,Number(port),{mockUserToken:{sub:uid}});setTenantProfile({storeId});tenantDbs.add(db);clients.push({app,db});clientByUid.set(uid,db);return db;}
 const owner=client('owner'),maker=client('maker'),checker=client('checker'),creator=client('creator'),margin=client('margin'),receiver=client('receiver'),financeReceiver=client('financeReceiver'),cashier=client('cashier'),posOnly=client('pos-only'),inactive=client('inactive'),viewer=client('viewer'),manager=client('manager'),legacyDisabled=client('legacy-disabled');
 const zeroProduct=id=>({id,name:`Test ${id}`,sku:`SKU-${id}`,barcode:'',brand:'Store Brand',categoryId:'root',departmentId:'root',subCategoryId:null,unit:'pcs',mrp:0,sellingPrice:0,stockQuantity:0,incomingQty:0,reorderLevel:10,preferredOrderQty:30,gstPercent:5,returnable:true,stockRotation:'FEFO',status:'ACTIVE',createdBy:'Creator',createdByUid:'creator',createdAt:'2026-12-09'});
 const denied=promise=>assert.rejects(promise,error=>error.code==='permission-denied');
@@ -66,13 +66,13 @@ test('POS cashier can read margin rules needed at checkout but cannot change the
 test('legacy POS-only role receives the read-only prerequisites required to sell',async()=>{assert.equal((await getDoc(doc(posOnly,'retail_prices','public'))).data().pricePaise,4500);await getDocs(collection(posOnly,'margin_policies'));});
 test('catalog permission does not grant policy/retail/cost visibility',async()=>{await denied(getDocs(collection(creator,'margin_policies')));await denied(getDocs(collection(creator,'retail_prices')));await denied(getDocs(collection(creator,'product_costs')));});
 test('creator creates category, subcategory, brand and zero-price product through actual uniqueness service',async()=>{
-  for(const [name,data]of [['categories',{id:'made-root',name:'Made Root',parentId:null,status:'ACTIVE',createdByUid:'creator'}],['categories',{id:'made-sub',name:'Made Sub',parentId:'made-root',status:'ACTIVE',createdByUid:'creator'}],['brands',{id:'made-brand',name:'Made Brand',origin:'India',status:'ACTIVE',createdByUid:'creator'}]])await commitUnique(creator,name,data,[{collectionName:name,id:data.id,data}],false);
+  for(const [name,data]of [['categories',{id:'made-root',name:'Made Root',parentId:null,status:'ACTIVE',createdByUid:'creator'}],['categories',{id:'made-sub',name:'Made Sub',parentId:'made-root',status:'ACTIVE',createdByUid:'creator'}],['brands',{id:'made-brand',name:'Made Brand',origin:'India',categoryId:'made-root',status:'ACTIVE',createdByUid:'creator'}]])await commitUnique(creator,name,data,[{collectionName:name,id:data.id,data}],false);
   const product=zeroProduct('made-product');await commitUnique(creator,'products',product,[{collectionName:'products',id:product.id,data:product},{collectionName:'product_costs',id:product.id,data:{id:product.id,productId:product.id,purchasePrice:0,costPrice:0,marginPercent:0}}],false);
 });
 test('creator cannot set master selling price, MRP or inline margin policy',async()=>{await denied(updateDoc(doc(creator,'products','made-product'),{sellingPrice:99}));await denied(updateDoc(doc(creator,'products','made-product'),{mrp:99}));await denied(updateDoc(doc(creator,'categories','made-root'),{minimumMargin:1}));});
 test('same SKU identity cannot be reassigned to a duplicate product',async()=>{const p={...zeroProduct('duplicate'),sku:'SKU-made-product'};await assert.rejects(commitUnique(creator,'products',p,[{collectionName:'products',id:p.id,data:p}],false),/already exists/);});
 
-for(const [type,collectionName,template]of [['CATEGORY','categories',{parentId:null}],['SUBCATEGORY','categories',{parentId:'root'}],['BRAND','brands',{origin:'India'}],['PRODUCT','products',zeroProduct('unused')]])test(`${type} proposal and independent approval retain mirrored summary and identity`,async()=>{
+for(const [type,collectionName,template]of [['CATEGORY','categories',{parentId:null}],['SUBCATEGORY','categories',{parentId:'root'}],['BRAND','brands',{origin:'India',categoryId:'root'}],['PRODUCT','products',zeroProduct('unused')]])test(`${type} proposal and independent approval retain mirrored summary and identity`,async()=>{
   const id=`proposed-${type.toLowerCase()}`,ticketId=`ticket-${type.toLowerCase()}`;
   const itemData={...template,id,name:`Proposed ${type}`,status:'PENDING_APPROVAL',createdByUid:'maker',...(type==='PRODUCT'?{sku:`SKU-${id}`,purchasePrice:0,costPrice:0,marginPercent:0}:{})};
   if(type==='PRODUCT')delete itemData.incomingQty;
@@ -270,4 +270,35 @@ test('platform directory reads profiles and roles while store staff cannot list 
   assert.equal((await getDoc(doc(platform, 'roles', 'role_viewer'))).data().name, 'viewer');
   await denied(getDocsFromServer(collection(viewer, 'users')));
   await denied(getDoc(doc(viewer, 'users', 'platform-admin')));
+});
+test('brand category references reject missing, subcategory and mismatched product categories',async()=>{
+  await seed('categories/other-root',{id:'other-root',name:'Other root',parentId:null,status:'ACTIVE'});
+  await seed('categories/child',{id:'child',name:'Child',parentId:'root',status:'ACTIVE'});
+  const writeBrand=(id,categoryId)=>{const data={id,name:id,categoryId,status:'ACTIVE',createdByUid:'creator'};return commitUnique(creator,'brands',data,[{collectionName:'brands',id,data}],false);};
+  await denied(writeBrand('missing-category','missing'));
+  await denied(writeBrand('child-category','child'));
+  await writeBrand('linked-brand','root');
+  const data={...zeroProduct('mismatched-brand'),brand:'linked-brand',brandId:'linked-brand',categoryId:'other-root',departmentId:'other-root'};
+  await denied(commitUnique(creator,'products',data,[{collectionName:'products',id:data.id,data},{collectionName:'product_costs',id:data.id,data:{id:data.id,productId:data.id,purchasePrice:0,costPrice:0,marginPercent:0}}],false));
+  const multi={id:'multi-brand',name:'Multi Brand',categoryId:'root',categoryIds:['root','other-root'],status:'ACTIVE',createdByUid:'creator'};
+  await commitUnique(creator,'brands',multi,[{collectionName:'brands',id:multi.id,data:multi}],false);
+  const linked={...zeroProduct('multi-product'),brand:multi.name,brandId:multi.id,categoryId:'other-root',departmentId:'other-root'};
+  await commitUnique(creator,'products',linked,[{collectionName:'products',id:linked.id,data:linked},{collectionName:'product_costs',id:linked.id,data:{id:linked.id,productId:linked.id,purchasePrice:0,costPrice:0,marginPercent:0}}],false);
+  await denied(setDoc(doc(creator,'brands','invalid-multi'),{...multi,id:'invalid-multi',name:'Invalid Multi',categoryIds:['root','child']}));
+  const ids=['root','other-root',...Array.from({length:1},(_,i)=>'multi-root-'+i)];
+  for(const id of ids.slice(2)) await seed('categories/'+id,{id,name:id,parentId:null,status:'ACTIVE'});
+  const eight={...multi,id:'three-brand',name:'Three Brand',categoryIds:ids};
+  await commitUnique(creator,'brands',eight,[{collectionName:'brands',id:eight.id,data:eight}],false);
+});
+
+test('multi-category brand proposal can be independently approved',async()=>{
+  await seed('categories/multi-root',{id:'multi-root',name:'Multi Root',parentId:null,status:'ACTIVE'});
+  const itemData={id:'multi-proposal',name:'Multi Proposal',categoryId:'root',categoryIds:['root','multi-root'],status:'PENDING_APPROVAL',createdByUid:'maker'};
+  const ticket={id:'multi-ticket',type:'BRAND',title:'New brand',itemData,submittedBy:'Maker',submittedByUid:'maker',submittedAt:'2026-12-09',status:'PENDING'};
+  await commitUnique(maker,'brands',itemData,[{collectionName:'brands',id:itemData.id,data:itemData},{collectionName:'approvals',id:ticket.id,data:ticket},{collectionName:'catalog_requests',id:ticket.id,data:pendingSummary(ticket)}],false,ticket.id);
+  const batch=writeBatch(checker);
+  batch.set(doc(checker,'brands',itemData.id),{...itemData,status:'ACTIVE'},{merge:true});
+  batch.update(doc(checker,'approvals',ticket.id),{status:'APPROVED',approvedBy:'checker',approverName:'Checker',resolvedAt:'2026-12-09'});
+  writeSummary(batch,checker,{...ticket,status:'APPROVED'});
+  await batch.commit();
 });

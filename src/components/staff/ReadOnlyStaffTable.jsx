@@ -1,4 +1,5 @@
 import Badge from '../ui/Badge';
+import AccountStatusBadge from '../ui/AccountStatusBadge';
 import Table, { TableScroll } from '../ui/Table';
 
 export function StaffIdentity({ user, isCurrent = false }) {
@@ -9,8 +10,7 @@ export function StaffIdentity({ user, isCurrent = false }) {
 }
 
 export function StaffAccountStatus({ user }) {
-  const status = user.status === 'PENDING_APPROVAL' ? 'Pending approval' : user.isActive ? 'Active' : 'Deactivated';
-  return <Badge tone={status === 'Active' ? 'success' : status === 'Pending approval' ? 'warning' : 'neutral'}>{status !== 'Deactivated' && <span className={`staff-status-dot ${status === 'Active' ? 'active' : 'pending'}`} />}{status}</Badge>;
+  return <AccountStatusBadge status={user.status === 'PENDING_APPROVAL' ? 'PENDING_APPROVAL' : user.isActive ? 'ACTIVE' : 'DEACTIVATED'} />;
 }
 
 function joinedDate(value) {
@@ -23,10 +23,12 @@ export default function ReadOnlyStaffTable({ users, showStore = true, onSelect }
   return <TableScroll><Table>
     <thead><tr><th>Staff member</th><th>Assigned role</th><th>Account status</th><th>Joined date</th>{showStore && <th>Store</th>}</tr></thead>
     <tbody className="divide-y divide-slate-100 font-medium">{users.map(user => <tr key={`${user.storeId || ''}:${user.id}`} className={onSelect ? 'interactive-row' : undefined} onClick={onSelect ? event => {
-      event.currentTarget.querySelector('button')?.focus({ preventScroll: true });
+      const button = event.currentTarget.querySelector('button');
+      if (event.detail > 0 && button) button.setAttribute('data-pointer-focus', '');
+      button?.focus({ preventScroll: true });
       onSelect(user);
     } : undefined}>
-      <td>{onSelect ? <button type="button" className="staff-identity-button" aria-label={`View details for ${user.name || user.email || 'staff member'}`}><StaffIdentity user={user} /></button> : <StaffIdentity user={user} />}</td>
+      <td>{onSelect ? <button type="button" className="staff-identity-button" onBlur={event => event.currentTarget.removeAttribute('data-pointer-focus')} onKeyDown={event => event.currentTarget.removeAttribute('data-pointer-focus')} aria-label={`View details for ${user.name || user.email || 'staff member'}`}><StaffIdentity user={user} /></button> : <StaffIdentity user={user} />}</td>
       <td><Badge tone={user.roleId === 'role_admin' ? 'accent' : 'info'}>{user.roleName}</Badge></td>
       <td><StaffAccountStatus user={user} /></td>
       <td className="text-slate-500">{joinedDate(user.createdAt || user['createdAt '])}</td>

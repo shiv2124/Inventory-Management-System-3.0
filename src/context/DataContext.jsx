@@ -1,3 +1,4 @@
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import {reserveRoleInBatch} from '../services/roleIntegrity';
 import {payloadIssue, entityIssue} from '../../functions/fieldPolicy';
 import { projectAvailability, joinReceivingOrders, joinReceiptMRP } from '../services/liveInventory';
@@ -25,7 +26,7 @@ import {
 } from '../services/firestoreService';
 import { canUserApproveTicket } from '../data/permissions';
 import { submissionRole } from '../data/approvalPresentation';
-import { catalogDependencyIssue, productEditPatch } from '../data/catalogPolicy';
+import { brandCategoryIds, catalogDependencyIssue, productEditPatch } from '../data/catalogPolicy';
 import { duplicateIssue, pendingSummary, proposalPermission, CATALOG_TYPES } from '../data/duplicatePolicy';
 import { commitUnique, initializeCatalogIntegrity, writeSummary } from '../services/catalogIntegrity';
 import { supplierProductIds } from '../utils/supplierProducts';
@@ -115,6 +116,7 @@ export function DataProvider({ children }) {
         'categories_propose',
         'categories_edit',
         'categories_delete',
+        'brands_view', 'brands_create', 'brands_propose', 'brands_edit', 'brands_delete', 'brands_approve', 'brands_manage',
         'subcategories_view',
         'subcategories_create',
         'subcategories_propose',
@@ -124,6 +126,7 @@ export function DataProvider({ children }) {
         'categories_manage'
       ].some(hasPermission),
       brands: isOwner || [
+        'categories_view', 'categories_edit', 'categories_create', 'categories_propose', 'categories_approve',
         'stock_view', 'stock_adjust',
         'suppliers_manage',
         'products_view',
@@ -412,7 +415,7 @@ export function DataProvider({ children }) {
         await commitUnique(db, 'categories', newCategory, [{ collectionName: 'categories', id: newCategory.id, data: newCategory }], isOwner);
       } catch (error) { return { success: false, message: error.message }; }
       setCategories(prev => (prev.some(c => c.id === newCategory.id) ? prev : [...prev, newCategory]));
-      return { success: true, item: newCategory, message: 'Category created and is now live!' };
+      return { success: true, item: newCategory, message: `Category "${newCategory.name}" created successfully.` };
     }
 
     const approvalRecord = {
@@ -438,7 +441,7 @@ export function DataProvider({ children }) {
       return {
         success: true,
         item: newCategory,
-        message: `${isSub ? 'Sub-Category' : 'Category'} proposed! Awaiting approval.`
+        message: `${isSub ? "Sub-category" : "Category"} "${newCategory.name}" submitted for approval.`
       };
     } catch (err) {
       return { success: false, message: err.message || 'Firestore rejected proposing category.' };
@@ -491,6 +494,9 @@ export function DataProvider({ children }) {
     }
 
     const allTargetIds = [categoryId, ...childIds];
+    if (brands.some(b => brandCategoryIds(b).some(id => allTargetIds.includes(id)))) {
+      return { success: false, message: 'Remove or reassign brands belonging to this category first.' };
+    }
     const inUse = rawProducts.some(
       p =>
         allTargetIds.includes(p.categoryId) ||
@@ -521,11 +527,14 @@ export function DataProvider({ children }) {
     if (duplicate) return { success: false, message: duplicate };
     const actor = user || currentUser;
     const isOwner = actor?.roleId === 'role_admin';
-    const canDirect = isOwner || hasPermission('brands_create');
+    const dependencyIssue = catalogDependencyIssue('BRAND', brandData, categories, brands);
+    const proposalIssue = catalogDependencyIssue('BRAND', brandData, categories, brands, false);
+    if (proposalIssue) return { success: false, message: proposalIssue };
+    const canDirect = (isOwner || hasPermission('brands_create')) && !dependencyIssue;
     const canPropose = hasPermission('brands_propose');
 
     if (!canDirect && !canPropose) {
-      return { success: false, message: 'Permission denied: brands_create or brands_propose required.' };
+      return { success: false, message: dependencyIssue || 'Permission denied: brands_create or brands_propose required.' };
     }
 
     const brandId = tenantDoc(tenantCollection(db, 'brands')).id;
@@ -533,6 +542,8 @@ export function DataProvider({ children }) {
       id: brandId,
       name: brandData.name.trim(),
       origin: brandData.origin?.trim() || 'India',
+      categoryId: brandCategoryIds(brandData)[0],
+      categoryIds: brandCategoryIds(brandData),
       status: canDirect ? 'ACTIVE' : 'PENDING_APPROVAL',
       createdBy: actor?.name || 'Staff',
       createdByUid: actor?.uid || actor?.id || 'unknown',
@@ -545,7 +556,7 @@ export function DataProvider({ children }) {
         await commitUnique(db, 'brands', newBrand, [{ collectionName: 'brands', id: newBrand.id, data: newBrand }], isOwner);
       } catch (error) { return { success: false, message: error.message }; }
       setBrands(prev => (prev.some(b => b.id === newBrand.id) ? prev : [...prev, newBrand]));
-      return { success: true, item: newBrand, message: 'Brand created and is now live!' };
+      return { success: true, item: newBrand, message: `Brand "${newBrand.name}" created successfully.` };
     }
 
     const approvalRecord = {
@@ -568,7 +579,7 @@ export function DataProvider({ children }) {
       ], isOwner, approvalRecord.id);
       setBrands(prev => (prev.some(b => b.id === newBrand.id) ? prev : [...prev, newBrand]));
       setApprovals(prev => (prev.some(a => a.id === approvalRecord.id) ? prev : [approvalRecord, ...prev]));
-      return { success: true, item: newBrand, message: 'Brand proposed! Awaiting approval.' };
+      return { success: true, item: newBrand, message: `Brand "${newBrand.name}" submitted for approval.` };
     } catch (err) {
       return { success: false, message: err.message || 'Firestore rejected proposing brand.' };
     }
@@ -586,9 +597,19 @@ export function DataProvider({ children }) {
     }
 
     const existing = brands.find(b => b.id === brandId);
+    if (!existing) return { success: false, message: 'Brand not found.' };
+    const nextCategoryIds = isObj && (updatedData.categoryIds || updatedData.categoryId) ? brandCategoryIds(updatedData) : brandCategoryIds(existing);
+    const nextCategoryId = nextCategoryIds[0];
+    const issue = catalogDependencyIssue('BRAND', { categoryIds: nextCategoryIds }, categories, brands, existing.status === 'ACTIVE');
+    if (issue) return { success: false, message: issue };
+    if (rawProducts.some(p => {
+      if (p.brandId !== brandId && p.brand?.toLowerCase() !== existing.name.toLowerCase()) return false;
+      const category = categories.find(c => c.id === p.categoryId);
+      return !nextCategoryIds.includes(p.departmentId || category?.parentId || p.categoryId);
+    })) return { success: false, message: 'Cannot remove a category used by products of this brand.' };
     const oldName = existing?.name;
     const nowIso = new Date().toISOString();
-    const patch = { name: trimmedName, updatedAt: nowIso };
+    const patch = { name: trimmedName, categoryId: nextCategoryId, categoryIds: nextCategoryIds, updatedAt: nowIso };
     if (isObj && updatedData.origin) {
       patch.origin = updatedData.origin.trim();
     }
@@ -741,7 +762,7 @@ export function DataProvider({ children }) {
       ], isOwner, approvalRecord.id);
     } catch (error) { return { success: false, message: error.message }; }
     setApprovals(prev => (prev.some(a => a.id === approvalRecord.id) ? prev : [approvalRecord, ...prev]));
-    return { success: true, item: newProductFull, message: 'Product submitted for approval!' };
+    return { success: true, item: newProductFull, message: `Product "${newProductFull.name}" submitted for approval.` };
   }
 
   async function editProduct(productId, updatedFields) {
@@ -756,6 +777,7 @@ export function DataProvider({ children }) {
     const sanitized = productEditPatch(updatedFields, canDetails, canPrice, isOwner || hasPermission('products_view_cost'));
     const selectedBrand = brands.find(b => b.name.trim().toLowerCase() === sanitized.brand?.trim().toLowerCase());
     if (canDetails && selectedBrand) sanitized.brandId = selectedBrand.id;
+    else if (canDetails && sanitized.brand === 'Store Brand') sanitized.brandId = '';
 
     const canWriteCost = canPrice && (isOwner || hasPermission('products_view_cost'));
     const existingMerged = products.find(p => p.id === productId);
@@ -1005,10 +1027,10 @@ export function DataProvider({ children }) {
       const brand = brands.find(b => b.name.trim().toLowerCase() === catalogData.brand?.trim().toLowerCase());
       if (brand) catalogData = { ...catalogData, brandId: brand.id };
     }
-    if (['PRODUCT', 'CATEGORY', 'SUBCATEGORY'].includes(request.type)) {
+    if (['PRODUCT', 'CATEGORY', 'SUBCATEGORY', 'BRAND'].includes(request.type)) {
       const categoryIds = request.type === 'PRODUCT'
         ? [catalogData.categoryId, catalogData.departmentId, catalogData.subCategoryId]
-        : [catalogData.parentId];
+        : request.type === 'BRAND' ? brandCategoryIds(catalogData) : [catalogData.parentId];
       const liveCategories = await Promise.all([...new Set(categoryIds.filter(Boolean))].map(async id => {
         const snap = await getDoc(tenantDoc(db, 'categories', id));
         return snap.exists() ? { ...snap.data(), id: snap.id } : null;
@@ -1185,6 +1207,7 @@ export function DataProvider({ children }) {
     const cascadedRejections = new Map();
     const deletedCategoryIds = new Set();
     let deletedBrandId = null;
+    const deletedChildBrandIds = new Set();
     const deletedProductIds = new Set();
 
     const batch = writeBatch(db);
@@ -1260,6 +1283,20 @@ export function DataProvider({ children }) {
           });
         }
 
+        // Pending brands depend on their root category just like sub-categories.
+        if (isRootCat && (isOwner || hasPermission('brands_approve'))) {
+          const childBrands = brands.filter(b => brandCategoryIds(b).includes(catId) && b.status === 'PENDING_APPROVAL');
+          for (const child of childBrands) {
+            const ticket = approvals.find(a => a.type === 'BRAND' && a.status === 'PENDING' && a.itemData?.id === child.id);
+            if (!ticket || (!isOwner && ticket.submittedByUid === rejecterUid)) continue;
+            const autoReason = `Auto-rejected: Parent category "${target.itemData.name}" was rejected.`;
+            batch.delete(tenantDoc(db, 'brands', child.id));
+            deletedChildBrandIds.add(child.id);
+            batch.set(tenantDoc(db, 'approvals', ticket.id), { status: 'REJECTED', rejectionReason: autoReason, resolvedAt, rejectedBy: rejecterUid, rejecterName }, { merge: true });
+            cascadedRejections.set(ticket.id, autoReason);
+          }
+        }
+
         const pendingProds = (isOwner || hasPermission('products_approve'))
           ? approvals.filter(
               a =>
@@ -1314,8 +1351,8 @@ export function DataProvider({ children }) {
     try {
       await batch.commit();
 
-      if (deletedBrandId) {
-        setBrands(prev => prev.filter(b => b.id !== deletedBrandId));
+      if (deletedBrandId || deletedChildBrandIds.size) {
+        setBrands(prev => prev.filter(b => b.id !== deletedBrandId && !deletedChildBrandIds.has(b.id)));
       }
       if (deletedCategoryIds.size > 0) {
         setCategories(prev => prev.filter(c => !deletedCategoryIds.has(c.id)));
@@ -1683,140 +1720,13 @@ export function DataProvider({ children }) {
     catch (error) { return { success: false, message: error.message }; }
   }
 
-  async function directSpotPurchase(spotData, user = null) {
-    const limitIssue=payloadIssue(spotData);if(limitIssue)return {success:false,message:limitIssue};
-    const actor = user || currentUser;
-    const isOwner = actor?.roleId === 'role_admin';
-    if (!isOwner && !hasPermission('spot_purchase')) {
-      return { success: false, message: 'Permission denied: spot_purchase required.' };
-    }
-    if(!spotData.items?.length||spotData.items.some(i=>!Number.isSafeInteger(Number(i.quantity))||Number(i.quantity)<=0||Number(i.quantity)>100000))return {success:false,message:'Enter valid quantities between 1 and 100000.'};
-    const priceIssue = purchasePriceIssue(spotData.items || [], products);
-    if (priceIssue) return { success: false, message: priceIssue };
-
+  async function directSpotPurchase(spotData) {
     try {
-      const poNumber = await nextSequentialNumber('po', 'SPOT');
-      const grnNumber = await nextSequentialNumber('grn', 'GRN');
-      const now = new Date().toISOString();
-
-      await runTransaction(db, async (tx) => {
-        const items = spotData.items || [];
-        const prodRefs = items.map(i => tenantDoc(db, 'products', i.productId));
-        const prodSnaps = await Promise.all(prodRefs.map(r => tx.get(r)));
-
-        const latestPriceIssue = purchasePriceIssue(items, prodSnaps.filter(snap => snap.exists()).map(snap => ({ ...snap.data(), id: snap.id })));
-        if (latestPriceIssue) throw new Error(latestPriceIssue);
-
-        const poId = `po_${Date.now()}`;
-        const formattedItems = items.map(item => ({
-          productId: item.productId,
-          productName: item.productName || 'Product',
-          sku: item.sku || '',
-          barcode: item.barcode || '',
-          orderQty: Number(item.quantity),
-          receivedQty: Number(item.quantity),
-          unitCost: Number(item.unitCost) || 0,
-          subtotal: Number(item.quantity) * (Number(item.unitCost) || 0),
-          batchNumber: item.batchNumber || 'N/A',
-          expiryDate: item.expiryDate || 'N/A'
-        }));
-
-        prodSnaps.forEach((snap, idx) => {
-          if (!snap.exists()) return;
-          const pData = snap.data();
-          const line = formattedItems[idx];
-          const prevStock = Number(pData.stockQuantity) || 0;
-          const newStock = prevStock + line.receivedQty;
-          const sell = Number(pData.sellingPrice) || 0;
-          const updatedMargin = sell > 0 ? Number((((sell - line.unitCost) / sell) * 100).toFixed(2)) : 0;
-
-          const prodUpdate = {
-            stockQuantity: newStock,
-            updatedAt: now
-          };
-          if ('purchasePrice' in pData) prodUpdate.purchasePrice = deleteField();
-          if ('costPrice' in pData) prodUpdate.costPrice = deleteField();
-          if ('marginPercent' in pData) prodUpdate.marginPercent = deleteField();
-          tx.update(prodRefs[idx], prodUpdate);
-
-          tx.set(
-            tenantDoc(db, 'product_costs', snap.id),
-            {
-              id: snap.id,
-              productId: snap.id,
-              purchasePrice: line.unitCost,
-              costPrice: line.unitCost,
-              marginPercent: updatedMargin,
-              updatedAt: now
-            },
-            { merge: true }
-          );
-
-          const movRef = tenantDoc(tenantCollection(db, 'stock_movements'));
-          tx.set(movRef, {
-            id: movRef.id,
-            productId: snap.id,
-            productName: line.productName,
-            deltaQuantity: line.receivedQty,
-            balanceAfter: newStock,
-            reason: `Spot Purchase (${grnNumber}): Bill #${spotData.invoiceNumber || 'N/A'}`,
-            type: 'PURCHASE_INWARD',
-            referenceId: grnNumber,
-            poId,
-            invoiceNumber: spotData.invoiceNumber || '',
-            batchNumber: line.batchNumber,
-            expiryDate: line.expiryDate,
-            costPrice: line.unitCost,
-            userId: actor?.uid || actor?.id || 'unknown',
-            userName: actor?.name || 'Staff',
-            createdAt: now
-          });
-        });
-
-        tx.set(tenantDoc(db, 'purchase_orders', poId), {
-          id: poId,
-          poNumber,
-          supplierId: spotData.supplierId,
-          supplierName: spotData.supplierName || 'Spot Supplier',
-          supplierGstin: spotData.supplierGstin || '',
-          paymentTerms: 'Cash on Delivery',
-          expectedDeliveryDate: now.split('T')[0],
-          deliveryNotes: 'Direct spot delivery received immediately.',
-          items: formattedItems,
-          totalQty: formattedItems.reduce((s, i) => s + i.orderQty, 0),
-          totalAmount: formattedItems.reduce((s, i) => s + i.subtotal, 0),
-          totalReceivedQty: formattedItems.reduce((s, i) => s + i.orderQty, 0),
-          status: 'COMPLETED',
-          createdBy: actor?.name || 'Staff',
-          createdByUid: actor?.uid || actor?.id || 'unknown',
-          createdAt: now
-        });
-
-        const grnId = `grn_${Date.now()}`;
-        tx.set(tenantDoc(db, 'goods_receipts', grnId), {
-          id: grnId,
-          grnNumber,
-          poId,
-          poNumber,
-          supplierId: spotData.supplierId,
-          supplierName: spotData.supplierName || 'Spot Supplier',
-          invoiceNumber: spotData.invoiceNumber || '',
-          invoiceDate: spotData.invoiceDate || now.split('T')[0],
-          receivedItems: formattedItems,
-          totalAcceptedQty: formattedItems.reduce((s, i) => s + i.receivedQty, 0),
-          totalDamagedQty: 0,
-          status: 'VERIFIED',
-          receivedBy: actor?.name || 'Staff',
-          receivedByUid: actor?.uid || actor?.id || 'unknown',
-          verifiedBy: actor?.name || 'Staff',
-          verifiedAt: now,
-          createdAt: now
-        });
-      });
-
-      return { success: true, message: `Spot Purchase ${grnNumber} credited to inventory!` };
-    } catch (err) {
-      return { success: false, message: err.message || 'Spot purchase failed.' };
+      const call = httpsCallable(getFunctions(auth.app, 'asia-south1'), 'inventoryAction');
+      const result = await call({ ...spotData, action: 'spotPurchase', operationId: spotData.operationId || crypto.randomUUID() });
+      return result.data;
+    } catch (error) {
+      return { success: false, message: error.message || 'Spot purchase failed.' };
     }
   }
 

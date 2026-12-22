@@ -1,3 +1,4 @@
+import { finishAction } from '../../hooks/actionFeedback';
 import { validateEmail } from '../../utils/validation';
 import Form from '../ui/Form';
 import Icon from '../ui/Icon';
@@ -117,7 +118,7 @@ export default function AddSupplierModal(props) {
   return props.isOpen ? <SupplierForm key={props.supplierToEdit?.id || 'new'} {...props} /> : null;
 }
 
-function SupplierForm({ onClose, supplierToEdit = null }) {
+function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
   const { suppliers, addSupplier, editSupplier, categories, brands, products } = useData();
   const modalRef = useRef(null);
   const formRef = useRef(null);
@@ -285,20 +286,16 @@ function SupplierForm({ onClose, supplierToEdit = null }) {
       if (supplierToEdit) {
         const res = await editSupplier(supplierToEdit.id, payload);
         if (res.success) {
-          setSuccess('Supplier profile updated successfully!');
-          setTimeout(() => {
-            onClose();
-          }, 600);
+          finishAction({ message: 'Supplier profile updated successfully.', onClose, onSaved, item: res.item });
+          return;
         } else {
           setError(res.message || 'Failed to update supplier.');
         }
       } else {
         const res = await addSupplier(payload);
         if (res.success) {
-          setSuccess('Supplier added to directory successfully!');
-          setTimeout(() => {
-            onClose();
-          }, 600);
+          finishAction({ message: 'Supplier added to directory successfully.', onClose, onSaved, item: res.item });
+          return;
         } else {
           setError(res.message || 'Failed to add supplier.');
         }
@@ -556,8 +553,8 @@ function SupplierForm({ onClose, supplierToEdit = null }) {
                   : 'bg-slate-100 text-slate-600 border-slate-200'
               }`}
             >
-              <option value="ACTIVE">ACTIVE</option>
-              <option value="INACTIVE">INACTIVE</option>
+              <option value="ACTIVE">Active</option>
+              <option value="INACTIVE">Deactivated</option>
             </Select>
           </div>
 

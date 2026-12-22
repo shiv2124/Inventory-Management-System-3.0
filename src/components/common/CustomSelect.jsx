@@ -32,6 +32,7 @@ const CustomSelect = forwardRef(function CustomSelect(
     disabled = false,
     disabledPlaceholder = '',
     createLabel = '',
+    createWhenNoMatch = false,
     onCreateCustom,
     className = '',
     autoOpenOnMount = false,
@@ -64,7 +65,8 @@ const CustomSelect = forwardRef(function CustomSelect(
   const latestOptions = useRef({ options, value });
   useEffect(() => { latestOptions.current = { options, value }; }, [options, value]);
 
-  const hasCreateOption = Boolean(createLabel && onCreateCustom);
+  const hasCreateOption = Boolean(createLabel && onCreateCustom && (!createWhenNoMatch ||
+    (query.trim() && !options.some(option => option.label.trim().toLowerCase() === query.trim().toLowerCase()))));
   const visibleOptions = searchable || typeahead ? filterSelectOptions(options, query) : options;
   const totalItems = visibleOptions.length + (hasCreateOption ? 1 : 0);
 
@@ -160,7 +162,7 @@ const CustomSelect = forwardRef(function CustomSelect(
     }
   }, [isOpen, highlightedIndex]);
 
-  function selectByIndex(idx) {
+  function selectByIndex(idx, keyboard = false) {
     if (hasCreateOption && idx === visibleOptions.length) {
       const createValue = query.trim();
       setIsOpen(false);
@@ -172,6 +174,12 @@ const CustomSelect = forwardRef(function CustomSelect(
     if (!chosen || chosen.disabled) return;
     if (multiple) {
       onChange?.(selectedValues.includes(chosen.value) ? selectedValues.filter(item => item !== chosen.value) : [...selectedValues, chosen.value]);
+      if (keyboard && onSelectAndNext) {
+        setIsOpen(false);
+        setQuery('');
+        window.setTimeout(() => onSelectAndNext(chosen.value), 0);
+        return;
+      }
       if (advanceOnSelect) {
         for (let step = 1; step <= visibleOptions.length; step++) {
           const next = (idx + step) % visibleOptions.length;
@@ -250,7 +258,7 @@ const CustomSelect = forwardRef(function CustomSelect(
         setHighlightedIndex(currentIdx >= 0 ? currentIdx : Math.max(0, options.findIndex(opt => !opt.disabled)));
         setIsOpen(true);
       } else {
-        selectByIndex(highlightedIndex);
+        selectByIndex(highlightedIndex, true);
       }
       return;
     }
@@ -285,7 +293,7 @@ const CustomSelect = forwardRef(function CustomSelect(
     </button>)}
     {hasCreateOption && <button type="button" tabIndex={-1} onMouseEnter={() => setHighlightedIndex(visibleOptions.length)}
       onMouseDown={event => { event.preventDefault(); event.stopPropagation(); }} onClick={event => { event.stopPropagation(); selectByIndex(visibleOptions.length); }}
-      className={`dropdown-option dropdown-create ${highlightedIndex === visibleOptions.length ? 'dropdown-option-highlighted' : ''}`}><span>+</span><span>{createLabel}</span></button>}
+      className={`dropdown-option dropdown-create ${highlightedIndex === visibleOptions.length ? 'dropdown-option-highlighted' : ''}`}><span>+</span><span>{createLabel}{createWhenNoMatch && query.trim() ? ` “${query.trim()}”` : ''}</span></button>}
   </div>;
   return (
     <div ref={containerRef} onBlur={handleBlur} className={`relative ${className}`}>

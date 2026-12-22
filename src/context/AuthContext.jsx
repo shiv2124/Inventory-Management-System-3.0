@@ -648,12 +648,14 @@ export function AuthProvider({ children }) {
         }
         return { 
           success: true, 
+          item: { id: newUid },
           message: `Account proposed for "${createdProfile.name}" and sent to Store Owner for approval.`
         };
       }
 
       return { 
         success: true, 
+        item: { id: newUid },
         message: `Staff member "${createdProfile.name}" created.`
       };
     } catch (error) {
@@ -811,17 +813,31 @@ export function AuthProvider({ children }) {
       return { success: false, message: 'Permission denied: users_manage required.' };
     }
     const target = users.find(u => u.id === userId);
-    if (target?.roleId === 'role_admin') {
+    if (!target || target.storeId !== currentUser?.storeId) {
+      return { success: false, message: 'Staff account not found in your store.' };
+    }
+    if (target.roleId === 'role_admin') {
       return { success: false, message: 'The Super Admin account cannot be deleted.' };
     }
     if (target?.id === currentUser?.id) {
       return { success: false, message: 'You cannot delete your own active account.' };
     }
-    const res = await deleteStaffProfile(db, userId);
-    if (!res.success) {
-      return { success: false, message: res.error?.message || 'Firestore rejected deleting user.' };
+    try {
+      if (!auth.currentUser) return { success: false, message: 'Please sign in again.' };
+      const token = await auth.currentUser.getIdToken();
+      const response = await fetch('/api/delete-staff', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ userId }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.success) {
+        return { success: false, message: result?.message || 'Staff deletion service is unavailable. Contact the platform administrator.' };
+      }
+      return { success: true, message: 'Staff sign-in and profile deleted.' };
+    } catch {
+      return { success: false, message: 'Could not reach the staff deletion service. Please retry.' };
     }
-    return { success: true, message: 'User deleted.' };
   }
 
   const value = {

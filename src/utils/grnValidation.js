@@ -1,3 +1,4 @@
+import { receiptMrpIssue } from '../../functions/purchaseCost.js';
 function validDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return false;
   const date = new Date(value + 'T00:00:00Z');
@@ -18,6 +19,8 @@ export function grnEntryIssue({ invoiceNumber, invoiceDate, receivedItems = [] }
       for (const group of item.expiryGroups) {
         if (!Number.isSafeInteger(Number(group.quantity)) || Number(group.quantity) <= 0) return issue('Each expiry group must contain a positive whole quantity.');
         if ('mrp' in group && (!Number.isFinite(Number(group.mrp)) || Number(group.mrp) <= 0)) return issue('Enter the printed MRP for every accepted group.');
+        const priceIssue = item.unitCost == null ? '' : receiptMrpIssue(group.mrp, item.unitCost, group.mrpConfirmed);
+        if (priceIssue) return issue(priceIssue);
         if (group.expiryDate && !validDate(group.expiryDate)) return issue('Enter a valid expiry date, or leave it blank for goods without expiry.');
         if (group.expiryDate && group.expiryDate < localDateInputMinimum()) return issue('Expiry date cannot be in the past.');
       }

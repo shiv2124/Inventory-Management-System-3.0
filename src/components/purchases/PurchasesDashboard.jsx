@@ -1,3 +1,8 @@
+import { publishAction } from '../../hooks/actionFeedback';
+import { matchesDetails } from '../../utils/detailSearch';
+import ModalPortal from '../ui/ModalPortal';
+import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
+import ModalCloseButton from '../ui/ModalCloseButton';
 import GRNDetailsModal from './GRNDetailsModal';
 import { matchesReceivingOrder, receivingProgress, RECEIVING_SORTS } from '../../utils/receivingOrders';
 import PRDetailsModal from './PRDetailsModal';
@@ -46,6 +51,10 @@ export default function PurchasesDashboard({ viewMode = 'ORDERS' }) {
   const navigate = useNavigate();
   const [urlParams, setUrlParams] = useSearchParams();
   function closeLinked(kind){const next=new URLSearchParams(urlParams);next.delete(kind);setUrlParams(next);}
+  const focusId = urlParams.get('focus');
+  useEffect(() => {
+    if (focusId) { setPRSearch(''); setPRStatus('ALL'); setSearchQuery(''); setStatusFilter('ALL'); setReceivingSearch(''); setReceivingStatus('ALL'); }
+  }, [focusId]);
   const scopedPRId = viewMode === 'ORDERS' ? urlParams.get('pr') : null;
   function viewPROrders(pr) { setPreparingPRId(null); setDetailsPRId(null); navigate('/purchases/orders?pr=' + encodeURIComponent(pr.id)); }
 
@@ -77,6 +86,11 @@ export default function PurchasesDashboard({ viewMode = 'ORDERS' }) {
   }
   const [isDirectInwardOpen, setIsDirectInwardOpen] = useState(false);
   const [selectedPOForGRN, setSelectedPOForGRN] = useState(null);
+  const [receiptOrderId, setReceiptOrderId] = useState('');
+  const choosingReceipt = viewMode === 'INWARD' && urlParams.get('record') === '1' && can('grn_create');
+  function closeReceiptChooser() { closeLinked('record'); setReceiptOrderId(''); }
+  const chooserRef = useRef(null);
+  useModalFocusTrap(choosingReceipt, closeReceiptChooser, chooserRef);
   const [selectedGRNId, setSelectedGRNId] = useState(null);
   const [selectedPOForView, setSelectedPOForView] = useState(null);
   const [selectedPOForDetails, setSelectedPOForDetails] = useState(null);
@@ -88,8 +102,8 @@ export default function PurchasesDashboard({ viewMode = 'ORDERS' }) {
     if(!persistent) feedbackTimer.current=setTimeout(() => setFeedback(null), 4500);
   }
   function recordedGRN(result){
-    showToast('success',result.message);
-    requestAnimationFrame(()=>feedbackNode.current?.scrollIntoView({block:'nearest'}));
+    publishAction('GRN recorded successfully.', { id: result.item?.id || result.grnId });
+    return;
   }
 
   async function handleDeletePO(poId) {
@@ -105,7 +119,8 @@ export default function PurchasesDashboard({ viewMode = 'ORDERS' }) {
     setReviewingPO(true);
     try {
       const res = await reviewPurchaseOrder(poId, decision);
-      showToast(res.success ? 'success' : 'error', res.message || 'Updated PO.');
+      if (res.success) publishAction(decision === 'APPROVE' ? `PO ${purchaseOrders.find(po => po.id === poId)?.poNumber || ''} approved successfully.` : 'PO review saved.', { id: poId });
+      else showToast('error', res.message || 'Unable to review PO.');
       if (res.success) {setSelectedPOForDetails(null);closeLinked('order');}
     } finally { setReviewingPO(false); }
   }
@@ -116,11 +131,11 @@ export default function PurchasesDashboard({ viewMode = 'ORDERS' }) {
     if (statusFilter !== 'ALL' && po.status !== statusFilter) return false;
     const q = searchQuery.toLowerCase().trim();
     if (!q) return true;
-  return (
-      po.poNumber?.toLowerCase().includes(q) ||
-      po.prNumber?.toLowerCase().includes(q) ||
-      po.supplierName?.toLowerCase().includes(q)
-    );
+    return matchesDetails(q, po.poNumber, po.prNumber, po.supplierName, po.paymentTerms, po.expectedDeliveryDate,
+      po.createdBy, po.approvedBy, po.createdAt, po.status, po.deliveryNotes, po.approvalNote, po.totalQty,
+      can('products_view_cost') ? po.totalAmount : null,
+      (po.items || []).map(item => [item.productName, item.sku, item.barcode, item.orderQty, item.receivedQty,
+        can('products_view_cost') ? [item.unitCost, item.subtotal] : []]));
   });
 
   const filteredPRs = purchaseRequisitions.filter(pr => {
@@ -128,11 +143,11 @@ export default function PurchasesDashboard({ viewMode = 'ORDERS' }) {
     const progressKey = allocation ? allocation.allocated <= 0 ? 'AWAITING_PURCHASING' : allocation.remaining > 0 ? 'PARTIALLY_ALLOCATED' : 'FULLY_ALLOCATED' : '';
     if (prStatus !== 'ALL' && (prStatus === 'APPROVED' ? !isApprovedPR(pr) : prStatus !== pr.status && prStatus !== progressKey)) return false;
     const query = prSearch.trim().toLowerCase();
-    return !query || [pr.prNumber, pr.createdBy, pr.notes, ...(pr.items || []).map(item => item.productName)].some(value => String(value || '').toLowerCase().includes(query));
+    return matchesDetails(query, pr.prNumber, pr.createdBy, pr.notes, pr.status, pr.priority, pr.createdAt,
+      pr.reviewedBy, pr.reviewedAt, pr.totalQty, (pr.items || []).map(item => [item.productName, item.sku, item.barcode, item.requestedQty, item.approvedQty]));
   });
-  const prList = usePaginatedList(filteredPRs, { resetKey: JSON.stringify([viewMode, prSearch, prStatus]), sortOptions: PR_SORTS });
-  const poList = usePaginatedList(filteredPOs, { resetKey: JSON.stringify([viewMode, searchQuery, statusFilter, scopedPRId]), sortOptions: PO_SORTS });
-  const readyList = usePaginatedList(purchaseRequisitions.filter(pr => (!scopedPRId || pr.id === scopedPRId) && isApprovedPR(pr) && prAllocation(pr, purchaseOrders).remaining > 0), { resetKey: JSON.stringify([viewMode, scopedPRId]), sortOptions: PR_SORTS });
+  const prList = usePaginatedList(filteredPRs, { resetKey: JSON.stringify([viewMode, prSearch, prStatus]), sortOptions: PR_SORTS, defaultSort: 'newest' });
+  const poList = usePaginatedList(filteredPOs, { resetKey: JSON.stringify([viewMode, searchQuery, statusFilter, scopedPRId]), sortOptions: PO_SORTS, defaultSort: 'newest' });
 
   // Open POs for Receiving
   const productsById = new Map((products || []).map(product => [product.id, product]));
@@ -141,7 +156,13 @@ export default function PurchasesDashboard({ viewMode = 'ORDERS' }) {
     resetKey: JSON.stringify([receivingSearch, receivingStatus]), sortOptions: RECEIVING_SORTS,
   });
   const verifiedGRNs = goodsReceipts;
-  const historyList=usePaginatedList(verifiedGRNs,{sortOptions:[{value:'newest',label:'Newest first',field:'createdAt',type:'date',direction:'desc'}]});
+  const [grnSearch, setGrnSearch] = useState('');
+  const historyList=usePaginatedList(verifiedGRNs.filter(grn => matchesDetails(grnSearch, grn.grnNumber, grn.poNumber,
+    grn.supplierName, grn.invoiceNumber, grn.invoiceDate, grn.createdAt, grn.status, grn.receivedBy, grn.verifiedBy,
+    grn.notes, grn.totalAcceptedQty, grn.totalDamagedQty, (grn.receivedItems || []).map(item => [
+      item.productName, item.sku, item.barcode, item.receivedQty, item.damagedQty,
+      (item.batchAllocations || []).map(batch => [batch.batchNumber, batch.expiryDate, can('mrp_view') ? batch.mrp : null])
+    ]))),{resetKey:grnSearch,sortOptions:[{value:'newest',label:'Newest first',field:'createdAt',type:'date',direction:'desc'}]});
 
   const pageMeta = {
     SUPPLIERS: {
@@ -286,7 +307,7 @@ export default function PurchasesDashboard({ viewMode = 'ORDERS' }) {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {prList.items.map(pr => (
-                    <tr key={pr.id} className="interactive-row" tabIndex={0} role="button" aria-label={'View ' + pr.prNumber} onClick={event => { if (!event.target.closest('button, a, input, select')) setDetailsPRId(pr.id); }} onKeyDown={event => { if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) { event.preventDefault(); setDetailsPRId(pr.id); } }}>
+                    <tr key={pr.id} data-record-focused={focusId === pr.id || undefined} className="interactive-row" tabIndex={0} role="button" aria-label={'View ' + pr.prNumber} onClick={event => { if (!event.target.closest('button, a, input, select')) setDetailsPRId(pr.id); }} onKeyDown={event => { if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) { event.preventDefault(); setDetailsPRId(pr.id); } }}>
                       <td >
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-bold text-slate-900">{pr.prNumber}</span>
@@ -334,16 +355,6 @@ export default function PurchasesDashboard({ viewMode = 'ORDERS' }) {
       {viewMode === 'ORDERS' && (
         <div className="space-y-4">
       {viewMode === 'ORDERS' && scopedPRId && <div className="flex items-center justify-between gap-3 text-sm text-slate-500"><span>Showing POs for {purchaseRequisitions.find(pr => pr.id === scopedPRId)?.prNumber || 'selected PR'}</span><Button variant="secondary" size="small" onClick={() => setUrlParams({})}>Show all purchase orders</Button></div>}
-          {can('po_create') && readyList.total > 0 && <ListPanel ref={node => readyList.attachTop(node)} tabIndex={-1} className="outline-none">
-            <div className="px-4 py-3 border-b border-slate-100 flex items-center gap-2"><h3 className="text-sm font-semibold">Ready for purchase orders</h3><Badge>{readyList.total}</Badge></div>
-            <TableScroll><Table><thead><tr><th>Requisition</th><th>Requested by</th><th>Products to order</th><th className="text-right">Action</th></tr></thead><tbody>
-              {readyList.items.map(pr => {
-                const lines = prAllocation(pr, purchaseOrders).lines.filter(line => line.remaining > 0);
-                return <tr key={pr.id}><td className="font-mono font-semibold">{pr.prNumber}</td><td>{pr.createdBy}</td><td><span>{lines.length} product{lines.length === 1 ? '' : 's'}</span><p className="text-xs text-slate-500 max-w-xs truncate">{lines.map(line => line.productName).join(', ')}</p></td><td className="text-right"><Button size="small" onClick={() => openPO(pr)}>Prepare POs</Button></td></tr>;
-              })}
-            </tbody></Table></TableScroll>
-            <Pagination list={readyList} label="approved requisitions" />
-          </ListPanel>}
           <ListPanel ref={node => poList.attachTop(node)} tabIndex={-1} className="outline-none">
 <ListToolbar>
             <SearchInput placeholder="Search PO #, PR #, or supplier..."
@@ -388,6 +399,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
                     {poList.items.map(po => (
                       <tr
                         key={po.id}
+                        data-record-focused={focusId === po.id || undefined}
                         onClick={() => setSelectedPOForDetails(po)}
                         className="interactive-row"
                       >
@@ -542,6 +554,8 @@ onChange={e => setSearchQuery(e.target.value)}  />
                         </td>
                         <td className="text-right">
                           <Button
+                            size="small"
+                            className="whitespace-nowrap"
                             onClick={() => setSelectedPOForGRN(po)}
                           >{"\n                            "}<Icon name="truck" />{" Record Arrived Goods\n                          "}</Button>
                         </td>
@@ -560,8 +574,9 @@ onChange={e => setSearchQuery(e.target.value)}  />
               <h3 className="panel-title">{"\n                "}<Icon name="package" />{" Processed GRN History ("}{verifiedGRNs.length})
               </h3>
             </div>
-            {verifiedGRNs.length === 0 ? (
-              <div className="panel-empty">No deliveries recorded yet.</div>
+            <ListToolbar search={<SearchInput label="Search goods receipt history" placeholder="Search receipts, invoices, products..." value={grnSearch} onChange={event => setGrnSearch(event.target.value)} onClear={() => setGrnSearch('')} />} />
+            {historyList.total === 0 ? (
+              <div className="panel-empty">{grnSearch ? 'No receipts match your search.' : 'No deliveries recorded yet.'}</div>
             ) : (
               <Table>
                 <thead >
@@ -575,7 +590,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {historyList.items.map(g => (
-                    <tr key={g.id} className="interactive-row" tabIndex={0} role="button" aria-label={`View goods receipt ${g.grnNumber}`} onClick={event => { event.currentTarget.blur(); setSelectedGRNId(g.id); }} onKeyDown={event => { if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) { event.preventDefault(); setSelectedGRNId(g.id); } }}>
+                    <tr key={g.id} data-record-focused={focusId === g.id || undefined} className="interactive-row" tabIndex={0} role="button" aria-label={`View goods receipt ${g.grnNumber}`} onClick={event => { event.currentTarget.blur(); setSelectedGRNId(g.id); }} onKeyDown={event => { if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) { event.preventDefault(); setSelectedGRNId(g.id); } }}>
                       <td className="font-mono font-bold text-slate-900">{g.grnNumber}</td>
                       <td className="text-slate-600 font-mono">
                         {g.poNumber} • #{g.invoiceNumber}
@@ -626,6 +641,21 @@ onChange={e => setSearchQuery(e.target.value)}  />
         onPreparePR={pr => { setIsCreatePOOpen(false); setPreparingPRId(pr.id); }}
       />
       <DirectInwardModal isOpen={isDirectInwardOpen} onClose={() => setIsDirectInwardOpen(false)} />
+      {choosingReceipt && <ModalPortal onClose={closeReceiptChooser}>
+        <div className="fixed inset-0 z-50 bg-slate-900/60 p-4 flex items-center justify-center">
+          <div ref={chooserRef} role="dialog" aria-modal="true" aria-label="Choose purchase order" className="bg-white rounded-2xl p-6 w-full max-w-md space-y-4">
+            <header className="flex justify-between items-center"><h2 className="font-bold">Record goods inward</h2><ModalCloseButton onClick={closeReceiptChooser} /></header>
+            <label className="block text-sm">Purchase order
+              <select className="form-select w-full mt-2" value={receiptOrderId} onChange={event => setReceiptOrderId(event.target.value)}>
+                <option value="">Select an order</option>
+                {receivablePOs.map(po => <option key={po.id} value={po.id}>{po.poNumber} — {po.supplierName}</option>)}
+              </select>
+            </label>
+            {!receivablePOs.length && <p className="text-sm text-slate-500">No orders are currently available to receive.</p>}
+            <Button disabled={!receiptOrderId} onClick={() => { setSelectedPOForGRN(receivablePOs.find(po => po.id === receiptOrderId)); closeReceiptChooser(); }}>Continue to GRN</Button>
+          </div>
+        </div>
+      </ModalPortal>}
       <ReceiveGRNModal onRecorded={recordedGRN} isOpen={Boolean(selectedPOForGRN)} onClose={() => setSelectedPOForGRN(null)} targetPO={selectedPOForGRN} />
       <ViewPOModal isOpen={Boolean(selectedPOForView)} onClose={() => setSelectedPOForView(null)} po={selectedPOForView} />
       <PODetailsModal

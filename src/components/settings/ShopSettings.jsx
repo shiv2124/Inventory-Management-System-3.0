@@ -99,7 +99,7 @@ function ShopForm({ shop, saveShop, loadError }) {
           <span className="block mt-1 text-slate-400">Enter to continue · Shift+Enter for a new line</span>
         </label>
       </div>
-      <Button variant="primary" ref={element => { fieldRefs.current.submit = element; }} type="submit" disabled={saving || !!loadError} className="disabled:opacity-50">{saving ? 'Saving…' : 'Save settings'}</Button>
+      <div className="page-form-actions"><Button variant="primary" ref={element => { fieldRefs.current.submit = element; }} type="submit" disabled={saving || !!loadError} className="disabled:opacity-50">{saving ? 'Saving…' : 'Save settings'}</Button></div>
     </Form>
   );
 }

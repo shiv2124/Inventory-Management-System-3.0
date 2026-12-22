@@ -188,6 +188,10 @@
   .pricing-policy-section, .receipt-batch-status) {
   border-color: var(--border-color);
 }
+:root[data-theme="dark"] .receipt-empty {
+  border-color: var(--border-color);
+  color: var(--muted-text-color);
+}
 :root[data-theme="dark"] .receipt-batches-heading h3 > span {
   background: var(--primary-soft-color);
   color: #a9c3ff;

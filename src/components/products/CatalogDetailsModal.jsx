@@ -1,4 +1,5 @@
 import Facts from '../ui/DetailsList';
+import { brandCategoryIds } from '../../data/catalogPolicy';
 import { useAuth } from '../../context/AuthContext';
 import { MarginPolicyEditor, ProductPricingSummary } from './PricingControls';
 import BatchStockPanel from './BatchStockPanel';
@@ -15,7 +16,7 @@ const TYPES = { PRODUCT: 'Product', CATEGORY: 'Category', SUBCATEGORY: 'Sub-cate
 const money = value => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(value) || 0);
 
 
-export default function CatalogDetailsModal({ item, mode = 'CATALOG', availability = 'ALL', focusBatch = '', focusReceipt = '', incomingQty = 0, pipelineLabel = '', categories = [], products = [], canViewProducts = false, canEdit = false, canDelete = false, onClose, onEdit, onDelete, requestMeta = null, footerActions = null }) {
+export default function CatalogDetailsModal({ item, mode = 'CATALOG', availability = 'ALL', focusBatch = '', focusReceipt = '', incomingQty = 0, pipelineLabel = '', categories = [], brands = [], products = [], canViewProducts = false, canEdit = false, canDelete = false, onClose, onEdit, onDelete, requestMeta = null, footerActions = null }) {
   const { can } = useAuth();
   const modalRef = useRef(null);
   const titleId = useId();
@@ -28,6 +29,7 @@ export default function CatalogDetailsModal({ item, mode = 'CATALOG', availabili
   const cat = categories.find(c => c.id === data.categoryId);
   const parent = categories.find(c => c.id === (isProduct ? cat?.parentId : data.parentId));
   const subCats = categories.filter(c => c.parentId === data.id);
+  const linkedBrands = brands.filter(brand => brand.status === 'ACTIVE' && brandCategoryIds(brand).includes(type === 'SUBCATEGORY' ? data.parentId : data.id));
   const linked = canViewProducts ? products.filter(p => {
     if (p.status !== 'ACTIVE') return false;
     if (type === 'BRAND') return p.brandId ? p.brandId === data.id : p.brand?.toLowerCase() === data.name?.toLowerCase();
@@ -53,7 +55,7 @@ export default function CatalogDetailsModal({ item, mode = 'CATALOG', availabili
     ['Stock rotation', data.stockRotation || 'FIFO'],
     ['Returns policy', data.returnable ? 'Accepted' : 'Not returnable'],
   ];
-  const metadata = type === 'BRAND' ? [['Origin', ORIGIN_LABELS[data.origin] || data.origin || 'India']]
+  const metadata = type === 'BRAND' ? [['Categories', brandCategoryIds(data).map(id => categories.find(c => c.id === id)?.name).filter(Boolean).join(', ') || 'Unassigned'], ['Origin', ORIGIN_LABELS[data.origin] || data.origin || 'India']]
     : type === 'SUBCATEGORY' ? [['Parent category', parent?.name || 'Unavailable']]
     : [['Sub-categories', subCats.length]];
 
@@ -111,6 +113,9 @@ export default function CatalogDetailsModal({ item, mode = 'CATALOG', availabili
               {['CATEGORY','SUBCATEGORY'].includes(type) && data.status === 'ACTIVE' && <MarginPolicyEditor key={data.id} scope={`category_${data.id}`} label={`${TYPES[type]} minimum gross margin`} />}
               {type === 'CATEGORY' && <section className="mb-5"><div className="flex items-baseline justify-between border-b border-slate-200 pb-3"><h3 className="font-bold text-slate-900">Sub-categories</h3><span className="text-xs text-slate-500">{subCats.length} entries</span></div>
                 {subCats.length ? <ul className="divide-y divide-slate-100">{subCats.map(sub => <li key={sub.id} className="flex items-center justify-between gap-4 py-3"><span className="font-medium">{sub.name}</span><Status value={sub.status} /></li>)}</ul> : <p className="py-6 text-sm text-slate-500">No sub-categories yet.</p>}
+              </section>}
+              {type === 'CATEGORY' && <section className="mb-5"><div className="flex items-baseline justify-between border-b border-slate-200 pb-3"><h3 className="font-bold text-slate-900">Brands</h3><span className="text-xs text-slate-500">{linkedBrands.length} entries</span></div>
+                {linkedBrands.length ? <ul className="divide-y divide-slate-100">{linkedBrands.map(brand => <li key={brand.id} className="flex items-center justify-between gap-4 py-3"><span className="font-medium">{brand.name}</span><Status value={brand.status} /></li>)}</ul> : <p className="py-6 text-sm text-slate-500">No brands linked yet.</p>}
               </section>}
               {canViewProducts && <section><div className="flex items-baseline justify-between border-b border-slate-200 pb-3"><h3 className="font-bold text-slate-900">Active products</h3><span className="text-xs text-slate-500">{linked.length} items</span></div>
                 {linked.length ? <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="text-slate-500"><tr><th className="py-3 font-medium">Product / SKU</th><th className="py-3 px-3 font-medium text-right">Stock</th><th className="py-3 font-medium text-right">Selling price</th></tr></thead>

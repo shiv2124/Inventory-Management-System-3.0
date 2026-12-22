@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, doc, getDoc, onSnapshot } from 'firebase/firestore';
+import { matchesDetails } from '../../utils/detailSearch';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { db } from '../../config/firebase';
 import { useAuth } from '../../context/AuthContext';
 import Icon from '../ui/Icon';
-import BrandLogo from '../ui/BrandLogo';
+import { WorkspaceBrand, WorkspaceNavLabel, WorkspaceNavButton, WorkspaceHeaderLeft, WorkspaceProfileTrigger } from '../layout/WorkspaceChrome';
 import { validateEmail, validatePassword } from '../../utils/validation';
 import { COUNTRY_PHONE_CODES } from '../../data/countryPhoneCodes';
 import { CountryCodePicker } from '../purchases/AddSupplierModal';
 import Input from '../ui/Input';
 import NumberInput from '../ui/NumberInput';
 import SearchInput from '../ui/SearchInput';
-import FilterSelect from '../ui/FilterSelect';
+import AccountStatusFilter from '../ui/AccountStatusFilter';
 import Pagination, { SortSelect } from '../ui/Pagination';
 import usePaginatedList from '../../hooks/usePaginatedList';
 import ModalPortal from '../ui/ModalPortal';
@@ -19,9 +20,18 @@ import ThemeToggle from '../ui/ThemeToggle';
 import PlatformUserDirectory from './PlatformUserDirectory';
 import PlatformOverview from './PlatformOverview';
 import ReadOnlyStaffTable from '../staff/ReadOnlyStaffTable';
+import UserDetailsModal from '../staff/UserDetailsModal';
+import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import PageHeader from '../patterns/PageHeader';
+import ListPanel from '../patterns/ListPanel';
+import ListToolbar from '../patterns/ListToolbar';
+import Table, { TableScroll } from '../ui/Table';
 import DetailsList from '../ui/DetailsList';
 import ModalCloseButton from '../ui/ModalCloseButton';
+import SuccessNotice from '../ui/SuccessNotice';
+import AccountStatusBadge from '../ui/AccountStatusBadge';
+import ActivationButton from '../ui/ActivationButton';
+import StoreLifecycleDialog from './StoreLifecycleDialog';
 import '../../styles/superadmin.css';
 
 const ACCOUNT_SORTS = [
@@ -76,6 +86,9 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
   });
   const [isResizing, setIsResizing] = useState(false);
   const [selectedStoreId, setSelectedStoreId] = useState(null);
+  const [storeAction, setStoreAction] = useState(null);
+  const [selectedStoreUser, setSelectedStoreUser] = useState(null);
+  const storeDialogRef = useRef(null);
   const [storeMargins, setStoreMargins] = useState({});
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef(null);
@@ -86,6 +99,7 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
   const route = location.pathname === '/platform/users' ? 'users' : location.pathname === '/platform/accounts' ? 'accounts' : location.pathname === '/platform/onboarding' ? 'onboarding' : 'overview';
   const selectedCountry = COUNTRY_PHONE_CODES.find(country => country.iso === phoneIso && country.code === phoneCountry) || COUNTRY_PHONE_CODES[0];
   const selectedStore = stores.find(store => store.id === selectedStoreId);
+  useModalFocusTrap(Boolean(selectedStore), () => setSelectedStoreId(null), storeDialogRef);
   const selectedStoreAccount = selectedStore ? accounts[selectedStore.id] || {} : {};
   const selectedShopProfile = selectedStoreAccount.shopProfile || {};
   const selectedMinimumMargin = selectedStore ? (storeMargins[selectedStore.id] ?? selectedStore.initialMinimumMargin) : null;
@@ -248,10 +262,11 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
   const selectedUsers = directoryUsers.filter(user => user.storeId === selectedStoreId);
   const filteredStores = useMemo(() => stores.filter(store => {
     const account = accounts[store.id] || {};
-    const search = `${store.name || ''} ${account.contactName || ''} ${account.contactEmail || ''} ${account.businessType || ''} ${account.shopProfile?.legalName || ''}`.toLowerCase();
     const status = store.status || 'ACTIVE';
-    return search.includes(queryText.trim().toLowerCase())
-      && (storeFilter === 'ALL' || (storeFilter === 'ACTIVE' ? status === 'ACTIVE' : status === 'PAUSED'));
+    return matchesDetails(queryText, store.name, store.status, store.createdAt, account.contactName, account.contactEmail,
+      account.phone, account.contactPhone, account.businessType, account.notes, account.minimumMargin, account.shopProfile?.legalName,
+      account.shopProfile?.address)
+      && (storeFilter === 'ALL' || (storeFilter === 'ACTIVE' ? status === 'ACTIVE' : status !== 'ACTIVE'));
   }), [stores, accounts, queryText, storeFilter]);
   const accountList = usePaginatedList(filteredStores, { resetKey: JSON.stringify([queryText, storeFilter]), sortOptions: ACCOUNT_SORTS, defaultPageSize: 10 });
 
@@ -343,7 +358,11 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
       setError(result.message);
       return;
     }
-    setNotice(`${result.message} Share the temporary sign-in details with the Store Admin privately.`);
+    setQueryText('');
+    setStoreFilter('ALL');
+    accountList.setSort('newest');
+    setNotice(result.message);
+    navigate('/platform/accounts');
     setStoreName('');
     setAdminName('');
     setAdminEmail('');
@@ -360,58 +379,58 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
   }
 
   return (
-    <div className={`sa-shell${sidebarCompact ? ' sa-shell-compact' : ''}`} style={{ '--sa-sidebar-width': `${sidebarCompact ? 76 : sidebarWidth}px` }}>
-      <aside className="sa-sidebar">
-        <div className="sa-brand"><BrandLogo compact /><span className="sa-brand-copy"><strong><span>Pulse</span>Store</strong><small>PLATFORM CONSOLE</small></span></div>
-        <div className="sa-side-label">WORKSPACE</div>
-        <nav className="sa-nav" aria-label="Platform navigation">
-          <button type="button" className={route === 'overview' ? 'is-current' : ''} aria-current={route === 'overview' ? 'page' : undefined} onClick={() => navigate('/platform/overview')} title={sidebarCompact ? 'Overview' : undefined}><Icon name="grid" /><span>Overview</span></button>
-          <button type="button" className={route === 'accounts' ? 'is-current' : ''} aria-current={route === 'accounts' ? 'page' : undefined} onClick={() => navigate('/platform/accounts')} title={sidebarCompact ? 'Store accounts' : undefined}><Icon name="building" /><span>Store accounts</span><small>{stores.length}</small></button>
-          <button type="button" className={route === 'users' ? 'is-current' : ''} aria-current={route === 'users' ? 'page' : undefined} onClick={() => navigate('/platform/users')} title={sidebarCompact ? 'User directory' : undefined}><Icon name="users" /><span>User directory</span></button>
-          <button type="button" className={route === 'onboarding' ? 'is-current' : ''} aria-current={route === 'onboarding' ? 'page' : undefined} onClick={() => navigate('/platform/onboarding')} title={sidebarCompact ? 'Add a store' : undefined}><Icon name="user-plus" /><span>Add a store</span></button>
+    <div className="app-shell sa-shell flex h-screen overflow-hidden font-sans text-slate-900">
+      <aside style={{ width: sidebarCompact ? 76 : sidebarWidth }} className="relative bg-white border-r border-slate-200/90 flex flex-col h-full select-none shrink-0 transition-[width] duration-150 ease-out">
+        <WorkspaceBrand compact={sidebarCompact} to="/platform/overview" />
+        <WorkspaceNavLabel compact={sidebarCompact} />
+        <nav className="workspace-sidebar-scroll flex-1 py-1.5 px-2.5 space-y-1 overflow-y-auto overflow-x-hidden" aria-label="Platform navigation">
+          {[
+            ['overview', 'Overview', 'grid', '/platform/overview'],
+            ['accounts', 'Store accounts', 'building', '/platform/accounts'],
+            ['users', 'User directory', 'users', '/platform/users'],
+            ['onboarding', 'Add a store', 'user-plus', '/platform/onboarding'],
+          ].map(([id, label, icon, path]) => <WorkspaceNavButton key={id} compact={sidebarCompact} active={route === id}
+            icon={<Icon name={icon} />} label={label} badge={id === 'accounts' ? stores.length : null} onClick={() => navigate(path)} />)}
         </nav>
-        <div className="sa-sidebar-footer"><span className="sa-secure-icon"><Icon name="shield" /></span><div><strong>Tenant data is isolated</strong><small>Platform view contains account metadata only.</small></div></div>
+        {!sidebarCompact && <div className="sa-sidebar-footer"><span className="sa-secure-icon"><Icon name="shield" /></span><div><strong>Tenant data is isolated</strong><small>Platform view contains account metadata only.</small></div></div>}
         <button type="button" className="sidebar-resize-handle" data-resizing={isResizing || undefined} aria-label="Drag to resize sidebar" title="Drag to resize sidebar" onMouseDown={() => setIsResizing(true)} />
       </aside>
-
-      <div className="sa-content">
-        <header className="sa-topbar">
-          <div className="sa-topbar-left">
-            <div className="sa-sidebar-toggle-wrap">
-              <button type="button" className="sa-sidebar-toggle" onClick={() => { const next = !sidebarCompact; setSidebarCompact(next); localStorage.setItem('ims_platform_sidebar_compact', String(next)); if (!next) { setSidebarWidth(240); localStorage.setItem('ims_platform_sidebar_width', '240'); } }} aria-label={sidebarCompact ? 'Expand sidebar' : 'Collapse sidebar'}>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d={sidebarCompact ? 'M9 4v16M13 10l2 2-2 2' : 'M9 4v16M15 10l-2 2 2 2'} /></svg>
-              </button>
-              <span className="sa-toggle-tooltip">{sidebarCompact ? 'Expand' : 'Collapse'}</span>
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="h-14 bg-white text-slate-900 flex items-center justify-between px-5 select-none shrink-0 border-b border-slate-200/90 relative z-30">
+          <WorkspaceHeaderLeft compact={sidebarCompact} onToggle={() => {
+            const next = !sidebarCompact;
+            setSidebarCompact(next);
+            localStorage.setItem('ims_platform_sidebar_compact', String(next));
+            if (!next) { setSidebarWidth(240); localStorage.setItem('ims_platform_sidebar_width', '240'); }
+          }}>
+            <div className="hidden sm:flex items-center gap-1.5 text-xs truncate">
+              {route !== 'overview' && <><span className="text-slate-400 font-medium">Platform</span><span className="text-slate-300">›</span></>}
+              <span className="font-semibold text-slate-800">{route === 'users' ? 'User directory' : route === 'accounts' ? 'Store accounts' : route === 'onboarding' ? 'Add a store' : 'Overview'}</span>
             </div>
-            <div className="sa-breadcrumb"><span>Platform</span><b>›</b><strong>{route === 'users' ? 'User directory' : route === 'accounts' ? 'Store accounts' : route === 'onboarding' ? 'Add a store' : 'Overview'}</strong></div>
-          </div>
-          <div className="sa-session">
+          </WorkspaceHeaderLeft>
+          <div className="flex items-center gap-4">
             <ThemeToggle />
-            <div className="sa-profile" ref={profileRef}>
-              <button type="button" className="sa-profile-trigger" aria-expanded={profileOpen} aria-controls="sa-profile-menu" onClick={() => setProfileOpen(value => !value)}>
-                <span className="sa-avatar">{initials(currentUser?.name || currentUser?.email || 'Admin')}</span>
-                <span className="sa-session-copy"><strong>{currentUser?.name || currentUser?.email}</strong><small>Super Admin</small></span>
-                <span className="sa-chevron" aria-hidden="true" />
-              </button>
-              {profileOpen && <div className="sa-profile-menu" id="sa-profile-menu" role="menu">
-                <strong>{currentUser?.name || 'Platform administrator'}</strong>
-                <span>{currentUser?.email}</span>
-                <small>Super Admin</small>
-                <small>PulseStore Platform</small>
-                <div />
-                <button type="button" role="menuitem" onClick={() => { setProfileOpen(false); onLogout?.(); }}><Icon name="logout" />Logout</button>
+            <div className="relative" ref={profileRef}>
+              <WorkspaceProfileTrigger name={currentUser?.name || currentUser?.email} role="Super Admin" open={profileOpen} controls="sa-profile-menu"
+                onClick={() => setProfileOpen(value => !value)}>{initials(currentUser?.name || currentUser?.email || 'Admin')}</WorkspaceProfileTrigger>
+              {profileOpen && <div className="menu-panel absolute right-0 top-full mt-3 w-72 max-w-[calc(100vw-2rem)] z-50 p-4 text-xs" id="sa-profile-menu" role="menu">
+                <p className="font-semibold text-slate-900 break-words">{currentUser?.name || 'Platform administrator'}</p>
+                <p className="text-slate-500 mt-1 break-all">{currentUser?.email}</p>
+                <p className="text-blue-700 mt-2 font-medium">Super Admin</p>
+                <div className="border-t border-slate-100 mt-4 pt-2 space-y-1">
+                <button type="button" role="menuitem" className="menu-item text-rose-600 hover:bg-rose-50" onClick={() => { setProfileOpen(false); onLogout?.(); }}><Icon name="logout" />Logout</button></div>
               </div>}
             </div>
           </div>
         </header>
 
-        <main className={`sa-main sa-page-${route}`}>
+        <main className="page-viewport"><div className={`page-viewport-inner sa-page-${route}`}>
           <PageHeader title={route === 'users' ? 'User directory' : route === 'accounts' ? 'Store accounts' : route === 'onboarding' ? 'Add a store' : 'Overview'}
             subtitle={route === 'users' ? 'Review staff accounts across store accounts.' : route === 'accounts' ? 'Review customer accounts and contacts.' : route === 'onboarding' ? 'Set up a customer account and its first Store Admin login.' : 'Monitor platform activity and manage customer accounts.'}
             actions={['accounts', 'overview'].includes(route) && <button type="button" className="button-primary" onClick={() => navigate('/platform/onboarding')}><Icon name="plus" /> Add store</button>} />
 
           {error && <div ref={errorRef} className="sa-alert sa-alert-error" role="alert"><Icon name="alert" />{error}</div>}
-          {notice && <div ref={noticeRef} className="sa-alert sa-alert-success" role="status"><Icon name="check-circle" />{notice}<button type="button" onClick={() => setNotice('')} aria-label="Dismiss"><Icon name="x" /></button></div>}
+          {route === 'accounts' && notice && <SuccessNotice ref={noticeRef} className="mb-4" onDismiss={() => setNotice('')}>{notice}</SuccessNotice>}
 
           {route === 'overview' && <PlatformOverview stores={stores} counts={counts} activeStores={activeStores} pausedStores={pausedStores}
             activeUserCount={activeUsers.length} formatDate={formatDate} initials={initials}
@@ -420,27 +439,35 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
             onUsers={() => navigate('/platform/users')}
             onOpen={(id, pointer) => { pointerOpenedStore.current = pointer; setSelectedStoreId(id); }} />}
           {route === 'users' && <PlatformUserDirectory users={directoryUsers} stores={stores} loading={!usersLoaded} error={usersError} />}
-          {route === 'accounts' && <section className="sa-panel sa-accounts-panel">
-              {route === 'accounts' && <div className="sa-table-tools"><SearchInput className="sa-search" label="Search store accounts" placeholder="Search stores or contacts..." value={queryText} onChange={event => setQueryText(event.target.value)} onClear={() => setQueryText('')} /><div className="sa-table-filters"><FilterSelect menuClassName="sa-dropdown-menu" label="Filter accounts by status" value={storeFilter} onChange={setStoreFilter} options={[{ value: 'ALL', label: 'All statuses' }, { value: 'ACTIVE', label: 'Active' }, { value: 'PAUSED', label: 'Paused' }]} /><SortSelect menuClassName="sa-dropdown-menu" list={accountList} /></div></div>}
+          {route === 'accounts' && <ListPanel className="sa-accounts-panel">
+              {route === 'accounts' && <ListToolbar search={<SearchInput label="Search store accounts" placeholder="Search stores or contacts..." value={queryText} onChange={event => setQueryText(event.target.value)} onClear={() => setQueryText('')} />}><div className="toolbar-controls"><AccountStatusFilter label="Filter accounts by status" value={storeFilter} onChange={setStoreFilter} /><SortSelect list={accountList} /></div></ListToolbar>}
               {accountList.total === 0 ? <div className="sa-empty"><span><Icon name="building" /></span><strong>{stores.length ? 'No matching accounts' : 'No store accounts yet'}</strong><p>{stores.length ? 'Try changing your search or status filter.' : 'Add your first customer account to start tracking store activity.'}</p>{!stores.length && <button type="button" onClick={() => navigate('/platform/onboarding')} className="sa-primary-button"><Icon name="plus" /> Add first store</button>}</div> : (
-                <div className="sa-table-wrap"><table className="sa-table"><thead><tr><th>STORE / CONTACT</th><th>STATUS</th><th>ACTIVE USERS</th><th>CREATED</th></tr></thead><tbody>{accountList.items.map(store => {
+                <TableScroll><Table><thead><tr><th>STORE / CONTACT</th><th>STATUS</th><th>ACTIVE USERS</th><th>CREATED</th><th className="text-right">Actions</th></tr></thead><tbody>{accountList.items.map(store => {
                   const account = accounts[store.id] || {};
                   const status = store.status || 'ACTIVE';
-                  return <tr key={store.id} className="sa-clickable-row" onClick={event => {
+                  return <tr key={store.id} className="sa-clickable-row interactive-row" onClick={event => {
                     pointerOpenedStore.current = event.detail > 0;
-                    event.currentTarget.querySelector('.sa-store-open')?.focus({ preventScroll: true });
+                    const button = event.currentTarget.querySelector('.sa-store-open');
+                    if (pointerOpenedStore.current && button) button.setAttribute('data-pointer-focus', '');
+                    button?.focus({ preventScroll: true });
                     setSelectedStoreId(store.id);
                   }}>
-                    <td><button type="button" className="sa-store-open" aria-label={`Open details for ${store.name || store.id}`}><span className="sa-store-cell"><span className="sa-store-avatar">{initials(store.name)}</span><span><strong>{store.name || store.id}</strong><small>{account.contactName || 'Contact not added'}{account.businessType ? ` · ${account.businessType}` : ''}</small><small className="sa-contact-email">{account.shopProfile?.email ?? account.contactEmail ?? 'Email not configured'}{(account.shopProfile?.phone ?? account.contactPhone) ? ` · ${account.shopProfile?.phone ?? account.contactPhone}` : ''}</small></span></span></button></td>
-                    <td><span className={`sa-status ${status === 'ACTIVE' ? 'active' : 'paused'}`}><i />{status === 'ACTIVE' ? 'Active' : 'Paused'}</span></td>
+                    <td><button type="button" className="sa-store-open" onBlur={event => event.currentTarget.removeAttribute('data-pointer-focus')} onKeyDown={event => event.currentTarget.removeAttribute('data-pointer-focus')} aria-label={`Open details for ${store.name || store.id}`}><span className="sa-store-cell"><span className="sa-store-avatar">{initials(store.name)}</span><span><strong>{store.name || store.id}</strong><small>{account.contactName || 'Contact not added'}{account.businessType ? ` · ${account.businessType}` : ''}</small><small className="sa-contact-email">{account.shopProfile?.email ?? account.contactEmail ?? 'Email not configured'}{(account.shopProfile?.phone ?? account.contactPhone) ? ` · ${account.shopProfile?.phone ?? account.contactPhone}` : ''}</small></span></span></button></td>
+                    <td><AccountStatusBadge status={status === 'ACTIVE' ? 'ACTIVE' : 'DEACTIVATED'} /></td>
                     <td><span className="sa-users-number">{counts[store.id] || 0}</span><small className="sa-cell-caption">seat{counts[store.id] === 1 ? '' : 's'}</small></td>
 
                     <td className="sa-date-cell">{formatDate(store.createdAt)}</td>
+                    <td><div className="store-row-actions" onClick={event => event.stopPropagation()}>
+                      {status !== 'DELETING' && <ActivationButton isActive={['ACTIVE', 'PAUSING'].includes(status)}
+                        onClick={() => setStoreAction({ store, action: ['ACTIVE', 'PAUSING'].includes(status) ? 'deactivate' : 'activate' })} />}
+                      {['ACTIVE', 'PAUSED', 'DELETING'].includes(status) && <button type="button" className="store-delete-action"
+                        onClick={() => setStoreAction({ store, action: 'delete' })}><Icon name="trash" /> {status === 'DELETING' ? 'Retry delete' : 'Delete'}</button>}
+                    </div></td>
                   </tr>;
-                })}</tbody></table></div>
+                })}</tbody></Table></TableScroll>
               )}
               {route === 'accounts' && <><Pagination list={accountList} label="stores" /><div className="sa-panel-footnote"><Icon name="lock" />Contact details and internal notes are visible only to platform administration.</div></>}
-          </section>}
+          </ListPanel>}
 
           {route === 'onboarding' && <section className="sa-panel sa-onboard-panel">
               <div className="sa-panel-heading"><div><div className="sa-heading-line"><span className="sa-form-icon"><Icon name="user-plus" /></span><h2>Add a store</h2></div><p>Create a customer account and its first Store Admin login.</p></div></div>
@@ -455,31 +482,34 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
                 <label><span>Email address <span className="sa-required">*</span></span><Input ref={node => { onboardingRefs.current.adminEmail = node; }} data-onboard-field="adminEmail" name="adminEmail" type="email" inputMode="email" autoComplete="email" maxLength={150} value={adminEmail} onChange={event => updateField('adminEmail', event.target.value, setAdminEmail)} placeholder="name@business.com" aria-invalid={!!fieldErrors.adminEmail} />{fieldErrors.adminEmail && <small className="sa-field-error" role="alert">{fieldErrors.adminEmail}</small>}</label>
                 <label>Phone number<span className="sa-phone-field"><CountryCodePicker inputRef={node => { onboardingRefs.current.countryCode = node; }} selectedCountry={selectedCountry} onSelect={country => { setPhoneIso(country.iso); setPhoneCountry(country.code); setPhoneDigits(previous => previous.slice(0, country.max)); setFieldErrors(previous => ({ ...previous, adminPhone: '' })); requestAnimationFrame(() => focusOnboardingField('adminPhone')); }} /><input ref={node => { onboardingRefs.current.adminPhone = node; }} data-onboard-field="adminPhone" type="tel" inputMode="numeric" maxLength={selectedCountry.max} value={phoneDigits} onChange={event => { setPhoneDigits(event.target.value.replace(/\D/g, '').slice(0, selectedCountry.max)); setFieldErrors(previous => ({ ...previous, adminPhone: '' })); }} placeholder={'9'.padEnd(selectedCountry.max, '0')} aria-label="Phone number" aria-invalid={!!fieldErrors.adminPhone} /></span>{fieldErrors.adminPhone && <small className="sa-field-error" role="alert">{fieldErrors.adminPhone}</small>}</label>
                 <div className="sa-form-section sa-section-spaced"><span>03</span><div><strong>Password</strong><small>Set the Store Admin password</small></div></div>
-                <label><span>Temporary password <span className="sa-required">*</span></span><Input ref={node => { onboardingRefs.current.temporaryPassword = node; }} data-onboard-field="temporaryPassword" name="temporaryPassword" type="password" autoComplete="new-password" maxLength={64} value={temporaryPassword} onChange={event => updateField('temporaryPassword', event.target.value, setTemporaryPassword)} placeholder="Enter temporary password" aria-invalid={!!fieldErrors.temporaryPassword} />{fieldErrors.temporaryPassword && <small className="sa-field-error" role="alert">{fieldErrors.temporaryPassword}</small>}</label>
+                <label className="sa-password-field"><span>Temporary password <span className="sa-required">*</span></span><Input ref={node => { onboardingRefs.current.temporaryPassword = node; }} data-onboard-field="temporaryPassword" name="temporaryPassword" type="password" aria-label="Temporary password" aria-describedby="temporary-password-format" autoComplete="new-password" maxLength={64} value={temporaryPassword} onChange={event => updateField('temporaryPassword', event.target.value, setTemporaryPassword)} placeholder="Enter temporary password" aria-invalid={!!fieldErrors.temporaryPassword} /><small id="temporary-password-format" className="sa-password-example">At least 8 characters, including A–Z, a–z, 0–9 and a symbol.</small>{fieldErrors.temporaryPassword && <small className="sa-field-error" role="alert">{fieldErrors.temporaryPassword}</small>}</label>
                 <label><span>Confirm temporary password <span className="sa-required">*</span></span><Input ref={node => { onboardingRefs.current.confirmPassword = node; }} data-onboard-field="confirmPassword" name="confirmPassword" type="password" autoComplete="new-password" maxLength={64} value={confirmPassword} onChange={event => updateField('confirmPassword', event.target.value, setConfirmPassword)} placeholder="Re-enter temporary password" aria-invalid={!!fieldErrors.confirmPassword} />{fieldErrors.confirmPassword && <small className="sa-field-error" role="alert">{fieldErrors.confirmPassword}</small>}</label>
 
                 <button ref={node => { onboardingRefs.current.submit = node; }} data-onboard-field="submit" className="sa-submit" disabled={saving}><Icon name={saving ? 'clock' : 'plus'} />{saving ? 'Creating account…' : 'Create store account'}<span>→</span></button>
                 <div className="sa-privacy-note"><Icon name="shield" /><span>Business contact details and notes are stored separately from store inventory, sales and staff data.</span></div>
               </form>
           </section>}
-        </main>
+        </div></main>
       </div>
+      {storeAction && <StoreLifecycleDialog key={`${storeAction.store.id}:${storeAction.action}`} {...storeAction}
+        onClose={() => setStoreAction(null)} onSuccess={message => { setStoreAction(null); setNotice(message); }} />}
       {selectedStore && <ModalPortal suppressRestoreFocusRing={pointerOpenedStore.current} onClose={() => setSelectedStoreId(null)}>
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <section className="sa-store-detail-modal" role="dialog" aria-modal="true" aria-labelledby="sa-store-detail-title" onClick={event => event.stopPropagation()}>
+          <section ref={storeDialogRef} className="sa-store-detail-modal" role="dialog" aria-modal="true" aria-labelledby="sa-store-detail-title" onClick={event => event.stopPropagation()}>
             <header><div><p className="sa-eyebrow">STORE ACCOUNT</p><h2 id="sa-store-detail-title">{selectedStore.name || selectedStore.id}</h2><p>{selectedShopProfile.legalName || selectedStoreAccount.businessType || 'Business profile'}</p></div><ModalCloseButton onClick={() => setSelectedStoreId(null)} aria-label="Close store details" /></header>
             <div className="sa-detail-content">
-              <div className="sa-detail-section"><h3>Store overview</h3><DetailsList rows={[[ 'Status', selectedStore.status === 'PAUSED' ? 'Paused' : 'Active' ], ['Created', formatDate(selectedStore.createdAt)], ['Store minimum margin', selectedMinimumMargin != null ? `${selectedMinimumMargin}%` : 'Not configured'], ...(selectedStoreAccount.businessType ? [['Business type', selectedStoreAccount.businessType]] : [])]} /></div>
+              <div className="sa-detail-section"><h3>Store overview</h3><DetailsList rows={[[ 'Status', <AccountStatusBadge status={selectedStore.status === 'ACTIVE' ? 'ACTIVE' : 'DEACTIVATED'} /> ], ['Created', formatDate(selectedStore.createdAt)], ['Store minimum margin', selectedMinimumMargin != null ? `${selectedMinimumMargin}%` : 'Not configured'], ...(selectedStoreAccount.businessType ? [['Business type', selectedStoreAccount.businessType]] : [])]} /></div>
               <div className="sa-detail-section"><h3>Primary contact</h3><DetailsList rows={[[ 'Contact name', selectedStoreAccount.contactName || '—' ], ['Email', selectedShopProfile.email || selectedStoreAccount.contactEmail || '—'], ...(selectedShopProfile.phone || selectedStoreAccount.contactPhone ? [['Phone number', selectedShopProfile.phone || selectedStoreAccount.contactPhone]] : [])]} /></div>
               {(selectedShopProfile.legalName || selectedShopProfile.address) && <div className="sa-detail-section"><h3>Shop profile</h3><DetailsList rows={[...(selectedShopProfile.legalName ? [['Legal company name', selectedShopProfile.legalName]] : []), ...(selectedShopProfile.address ? [['Shop address', selectedShopProfile.address]] : [])]} /></div>}
               <div className="sa-detail-section"><h3>Store users ({selectedUsers.length})</h3>
-                {usersError ? <p role="alert">{usersError}</p> : !usersLoaded ? <p>Loading users…</p> : selectedUsers.length ? <ReadOnlyStaffTable users={selectedUsers} showStore={false} /> : <p>No users found.</p>}
+                {usersError ? <p role="alert">{usersError}</p> : !usersLoaded ? <p>Loading users…</p> : selectedUsers.length ? <ReadOnlyStaffTable users={selectedUsers} showStore={false} onSelect={setSelectedStoreUser} /> : <p>No users found.</p>}
               </div>
               {selectedStoreAccount.notes && <div className="sa-detail-section"><h3>Internal note</h3><p className="sa-detail-notes">{selectedStoreAccount.notes}</p></div>}
               <p className="sa-detail-live"><Icon name="check-circle" /> Profile fields update here when the store administrator saves Shop Settings.</p>
             </div>
           </section>
         </div>
+        {selectedStoreUser && <UserDetailsModal user={selectedStoreUser} role={{ ...selectedStoreUser.roleDetails, name: selectedStoreUser.roleName }} platformView onClose={() => setSelectedStoreUser(null)} />}
       </ModalPortal>}
     </div>
   );

@@ -1,9 +1,9 @@
 import Icon from '../ui/Icon';
-import ModalPortal from '../ui/ModalPortal';
-import ModalCloseButton from '../ui/ModalCloseButton';
+import DeleteDialog from '../ui/DeleteDialog';
 import usePaginatedList from '../../hooks/usePaginatedList';
 import Pagination, { SortSelect } from '../ui/Pagination';
 import FilterSelect from '../ui/FilterSelect';
+import AccountStatusFilter from '../ui/AccountStatusFilter';
 import { STAFF_SORTS, ROLE_SORTS } from '../../data/listSortOptions';
 import Badge from '../ui/Badge';
 import { StaffIdentity, StaffAccountStatus } from './ReadOnlyStaffTable';
@@ -16,12 +16,16 @@ import ListPanel from '../patterns/ListPanel';
 import SearchInput from '../ui/SearchInput';
 import PageHeader from '../patterns/PageHeader';
 import Button from '../ui/Button';
+import SuccessNotice from '../ui/SuccessNotice';
 // src/pages/staff/StaffRoles.jsx
-import { useState, useRef } from 'react';
+import { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
+import { publishAction } from '../../hooks/actionFeedback';
 import { useAuth } from '../../context/AuthContext';
+import { matchesDetails } from '../../utils/detailSearch';
+import { SYSTEM_PERMISSIONS, expandPermissions } from '../../data/permissions';
 import { useData } from '../../context/DataContext';
 import { useDeleteAction } from '../../hooks/useDeleteAction';
-import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import RoleDetailsModal from './RoleDetailsModal';
 import UserDetailsModal from './UserDetailsModal';
 
@@ -47,6 +51,9 @@ export default function StaffRoles({ viewMode = 'USERS', onOpenAddUser, onOpenAd
   const { approvals, approveItem, closeOrphanUserTicket } = useData();
   const currentTab = viewMode === 'ROLES' ? 'roles' : 'directory';
   const [searchQuery, setSearchQuery] = useState('');
+  const [staffStatusFilter, setStaffStatusFilter] = useState('ALL');
+  const focusId = new URLSearchParams(useLocation().search).get('focus');
+  useEffect(() => { if (focusId) { setSearchQuery(''); setStaffStatusFilter('ALL'); } }, [focusId]);
 
   // Holds the user selected for permanent deletion
   const [userToDelete, setUserToDelete] = useState(null);
@@ -61,19 +68,6 @@ export default function StaffRoles({ viewMode = 'USERS', onOpenAddUser, onOpenAd
   // Holds the role or staff member selected for viewing full details
   const [selectedRole, setSelectedRole] = useState(null);
   const [selectedUser, setSelectedUser] = useState(null);
-
-  const deleteUserModalRef = useRef(null);
-  const deleteRoleModalRef = useRef(null);
-
-  useModalFocusTrap(Boolean(userToDelete), () => { if (!isDeleting) setUserToDelete(null); }, deleteUserModalRef);
-  useModalFocusTrap(
-    Boolean(roleToDelete),
-    () => {
-      setRoleToDelete(null);
-      setRoleDeleteError('');
-    },
-    deleteRoleModalRef
-  );
 
   // Helper: Find role object by roleId safely
   function getRole(roleId) {
@@ -91,19 +85,24 @@ export default function StaffRoles({ viewMode = 'USERS', onOpenAddUser, onOpenAd
     const email = u.email || '';
     const roleName = getRole(u.roleId)?.name || '';
     const q = searchQuery.trim().toLowerCase();
-    return name.toLowerCase().includes(q) ||
-           email.toLowerCase().includes(q) ||
-           roleName.toLowerCase().includes(q);
+    const status = u.status === 'PENDING_APPROVAL' ? 'PENDING_APPROVAL' : u.isActive ? 'ACTIVE' : 'DEACTIVATED';
+    const role = getRole(u.roleId);
+    const permissions = can('roles_manage') ? SYSTEM_PERMISSIONS.filter(p => expandPermissions(role?.permissions || []).includes(p.id)).map(p => [p.label, p.description]) : [];
+    return (staffStatusFilter === 'ALL' || status === staffStatusFilter) &&
+      matchesDetails(q, name, email, roleName, role?.description, status, formatJoinedDate(u.createdAt || u['createdAt ']), u.storeName, permissions);
   });
 
-  const staffList = usePaginatedList(filteredUsers, { resetKey: JSON.stringify([currentTab, searchQuery]), sortOptions: STAFF_SORTS });
+  const staffList = usePaginatedList(filteredUsers, { resetKey: JSON.stringify([currentTab, searchQuery, staffStatusFilter]), sortOptions: STAFF_SORTS });
 
   const [roleFilter, setRoleFilter] = useState('ALL');
+  useEffect(() => { if (focusId) setRoleFilter('ALL'); }, [focusId]);
   const roleList = usePaginatedList(roles.filter(role => {
     if (role.id === 'role_admin' && !isAdmin) return false;
     const system = role.isSystem || role.id === 'role_admin';
     const assigned = users.some(u => u.roleId === role.id);
-    return (role.name + ' ' + (role.description || '')).toLowerCase().includes(searchQuery.trim().toLowerCase()) && (roleFilter === 'ALL' || roleFilter === 'SYSTEM' && system || roleFilter === 'CUSTOM' && !system || roleFilter === 'ASSIGNED' && assigned || roleFilter === 'UNASSIGNED' && !assigned);
+    const granted = role.id === 'role_admin' ? SYSTEM_PERMISSIONS : SYSTEM_PERMISSIONS.filter(p => expandPermissions(role.permissions || []).includes(p.id));
+    return matchesDetails(searchQuery, role.name, role.description, system ? 'System Role' : 'Custom Role',
+      granted.map(p => [p.label, p.description]), canReadUsers ? users.filter(u => u.roleId === role.id).map(u => [u.name, u.email]) : []) && (roleFilter === 'ALL' || roleFilter === 'SYSTEM' && system || roleFilter === 'CUSTOM' && !system || roleFilter === 'ASSIGNED' && assigned || roleFilter === 'UNASSIGNED' && !assigned);
   }), { resetKey: JSON.stringify([searchQuery, roleFilter]), sortOptions: ROLE_SORTS, defaultPageSize: 9 });
 
   // Quick Approve right from the Staff Table
@@ -209,19 +208,7 @@ export default function StaffRoles({ viewMode = 'USERS', onOpenAddUser, onOpenAd
         <ListPanel>
 
           {/* Delete Notice Banner */}
-          {deleteNotice && (
-            <div className="mx-4 mt-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold flex items-center justify-between animate-in fade-in">
-              <span className="flex items-center gap-2">
-                <span><Icon name="check" /></span> {deleteNotice}
-              </span>
-              <button
-                onClick={() => setDeleteNotice('')}
-                className="text-emerald-600 hover:text-emerald-900 text-xs px-2 py-0.5 rounded cursor-pointer"
-               aria-label="Dismiss message" title="Dismiss message">
-                <Icon name="x" />
-              </button>
-            </div>
-          )}
+          {deleteNotice && <SuccessNotice className="mx-4 mt-4" onDismiss={() => setDeleteNotice('')}>{deleteNotice}</SuccessNotice>}
 
           {/* Search Bar */}
           <ListToolbar>
@@ -229,6 +216,7 @@ export default function StaffRoles({ viewMode = 'USERS', onOpenAddUser, onOpenAd
 value={searchQuery}
 onChange={e => setSearchQuery(e.target.value)}  />
             <div className="toolbar-controls">
+              <AccountStatusFilter value={staffStatusFilter} onChange={setStaffStatusFilter} label="Filter staff by status" includePending />
               <SortSelect list={staffList} />
             </div>
           </ListToolbar>
@@ -254,6 +242,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
                   return (
                     <tr
                       key={user.id}
+                      data-record-focused={focusId === user.id || undefined}
                       onClick={() => setSelectedUser(user)}
                       className="interactive-row"
                     >
@@ -308,16 +297,17 @@ onChange={e => setSearchQuery(e.target.value)}  />
                           /* 2. Staff Management Actions: Deactivate / Activate AND Delete (never on self) */
                           can('users_manage') && user.id !== currentUser?.id && (
                             <div className="flex items-center justify-end gap-1.5">
-                              <ActivationButton isActive={user.isActive}
+                              {user.status !== 'DELETION_PENDING' && <ActivationButton isActive={user.isActive}
                                 onClick={async (e) => {
                                   e.stopPropagation();
                                   setActionError('');
                                   const res = await toggleUserStatus(user.id);
+                                  if (res?.success) publishAction(`${user.name} ${user.isActive ? 'deactivated' : 'activated'} successfully.`);
                                   if (res && res.success === false) {
                                     setActionError(res.message || 'Unable to update staff status.');
                                   }
                                 }}
-                              />
+                              />}
                               <Button variant="danger"
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -358,6 +348,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
               return (
                 <DirectoryCard
                   key={role.id}
+                      data-record-focused={focusId === role.id || undefined}
                   onClick={() => setSelectedRole(role)}
                   className="group"
                 >
@@ -446,96 +437,28 @@ onChange={e => setSearchQuery(e.target.value)}  />
         </div><Pagination list={roleList} label="roles" pageSizes={[9, 18, 36]} /></ListPanel>
       )}
 
-      {/* CONFIRM DELETE MODAL */}
-      {userToDelete && (
-        <ModalPortal onClose={() => { if (!isDeleting) setUserToDelete(null); }}><div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div ref={deleteUserModalRef} aria-busy={isDeleting} className="relative bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center text-lg shrink-0">{"\n                "}<Icon name="trash" />{"\n              "}</div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Delete Staff Member?</h3>
-                <p className="text-xs text-slate-500">Permanent credential & database removal</p>
-              </div>
-            </div>
+      {userToDelete && <DeleteDialog title="Delete Staff Member?" subtitle="Permanent credential & database removal"
+        onClose={() => setUserToDelete(null)} onConfirm={handleConfirmDelete} busy={isDeleting} error={actionError}
+        confirmLabel="Yes, Delete User" busyLabel="Deleting User…">
+        <p>Are you sure you want to permanently delete <strong>{userToDelete.name}</strong> ({userToDelete.email})?</p>
+        <p>This permanently deletes their Firebase Authentication account and staff profile. Their store access is disabled first. Existing transaction records are retained.</p>
+      </DeleteDialog>}
 
-            <p className="text-xs text-slate-600 leading-relaxed mb-4">
-              Are you sure you want to permanently delete <strong>{userToDelete.name}</strong> (<span className="font-mono text-slate-700">{userToDelete.email}</span>)?
-              <br /><br />
-              This will completely remove their account from <strong>Firebase Firestore</strong>, erase their credentials from <strong>LocalStorage</strong>, and instantly terminate any active login sessions across all devices.
-            </p>
-
-            {actionError && <p role="alert" className="mb-3 text-xs text-rose-700">{actionError}</p>}
-            {isDeleting && <p role="status" className="text-xs text-slate-500 mb-3">Deleting. Please wait...</p>}
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-              <ModalCloseButton disabled={isDeleting} onClick={() => setUserToDelete(null)} className="absolute top-4 right-4" />
-              <Button
-                type="button"
-                disabled={isDeleting}
-                onClick={handleConfirmDelete}
-                variant="destructive"
-              >
-                {isDeleting ? 'Deleting User...' : 'Yes, Delete User'}
-              </Button>
-            </div>
-          </div>
-        </div></ModalPortal>
-      )}
-
-      {/* CONFIRM DELETE ROLE MODAL */}
-      {roleToDelete && (
-        <ModalPortal onClose={() => { if (!(isDeleting)) (() => {
-                  setRoleToDelete(null);
-                  setRoleDeleteError('');
-                })(); }}><div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div ref={deleteRoleModalRef} aria-busy={isDeleting} className="relative bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center text-lg shrink-0">{"\n                "}<Icon name="trash" />{"\n              "}</div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Delete Custom Role?</h3>
-                <p className="text-xs text-slate-500">Permanent role removal from database</p>
-              </div>
-            </div>
-
-            <p className="text-xs text-slate-600 leading-relaxed mb-4">
-              Are you sure you want to permanently delete the role <strong>"{roleToDelete.name}"</strong>?
-              <br /><br />
-              This will completely remove this role from <strong>Cloud Firebase</strong> and <strong>LocalStorage</strong>. It will no longer be available when assigning roles to staff.
-            </p>
-
-            {roleDeleteError && (
-              <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">{"\n                "}<Icon name="alert" />{" "}{roleDeleteError}
-              </div>
-            )}
-            {isDeleting && <p role="status" className="mb-3 text-xs text-slate-500">Deleting role. Please wait...</p>}
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-              <ModalCloseButton disabled={isDeleting} onClick={() => {
-                  setRoleToDelete(null);
-                  setRoleDeleteError('');
-                }} className="absolute top-4 right-4" />
-              <Button
-                type="button"
-                disabled={isDeleting}
-                onClick={async () => {
-                  const res = await runDelete(() => deleteRole(roleToDelete.id));
-                  if (!res) return;
-                  if (res.success) {
-                    setRoleToDelete(null);
-                    setRoleDeleteError('');
-                    setDeleteNotice(res.message || 'Role deleted.');
-                    setTimeout(() => setDeleteNotice(''), 4500);
-                  } else {
-                    setRoleDeleteError(res.message);
-                  }
-                }}
-                variant="destructive"
-              >
-                {isDeleting ? 'Deleting Role...' : 'Yes, Delete Role'}
-              </Button>
-            </div>
-          </div>
-        </div></ModalPortal>
-      )}
+      {roleToDelete && <DeleteDialog title="Delete Custom Role?" subtitle="Permanent role removal from database"
+        onClose={() => { setRoleToDelete(null); setRoleDeleteError(''); }} busy={isDeleting} error={roleDeleteError}
+        confirmLabel="Yes, Delete Role" busyLabel="Deleting Role…" onConfirm={async () => {
+          const res = await runDelete(() => deleteRole(roleToDelete.id));
+          if (!res) return;
+          if (res.success) {
+            setRoleToDelete(null);
+            setRoleDeleteError('');
+            setDeleteNotice(res.message || 'Role deleted.');
+            setTimeout(() => setDeleteNotice(''), 4500);
+          } else setRoleDeleteError(res.message);
+        }}>
+        <p>Are you sure you want to permanently delete the role <strong>"{roleToDelete.name}"</strong>?</p>
+        <p>It will no longer be available when assigning roles to staff.</p>
+      </DeleteDialog>}
 
       {/* ROLE DETAILS MODAL */}
       <RoleDetailsModal

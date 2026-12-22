@@ -1,11 +1,14 @@
+import { matchesDetails } from '../../utils/detailSearch';
+import { useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
+import { publishAction } from '../../hooks/actionFeedback';
 import Icon from '../ui/Icon';
-import ModalPortal from '../ui/ModalPortal';
-import ModalCloseButton from '../ui/ModalCloseButton';
+import DeleteDialog from '../ui/DeleteDialog';
 import usePaginatedList from '../../hooks/usePaginatedList';
 import Pagination, { SortSelect } from '../ui/Pagination';
 import { SUPPLIER_SORTS } from '../../data/listSortOptions';
-import Badge from '../ui/Badge';
 import ActivationButton from '../ui/ActivationButton';
+import AccountStatusBadge from '../ui/AccountStatusBadge';
 import Table from '../ui/Table';
 import { TableScroll } from '../ui/Table';
 import ListPanel from '../patterns/ListPanel';
@@ -26,7 +29,9 @@ export default function SuppliersList({ onOpenAddSupplier, onEditSupplier }) {
   const { can } = useAuth();
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL', 'ACTIVE', 'INACTIVE'
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const focusId = new URLSearchParams(useLocation().search).get('focus');
+  useEffect(() => { if (focusId) { setSearchQuery(''); setStatusFilter('ALL'); } }, [focusId]); // 'ALL', 'ACTIVE', 'INACTIVE'
   const [deleteConfirm, setDeleteConfirm] = useState(null); // supplier object
   const [selectedSupplier, setSelectedSupplier] = useState(null);
   const [feedbackMessage, setFeedbackMessage] = useState(null);
@@ -54,7 +59,9 @@ export default function SuppliersList({ onOpenAddSupplier, onEditSupplier }) {
       return [product.name, brandName].some(value => value?.toLowerCase().includes(q));
     });
 
-    return matchesName || matchesContact || matchesPhone || matchesGstin || matchesBrands || matchesProducts;
+    return matchesName || matchesContact || matchesPhone || matchesGstin || matchesBrands || matchesProducts ||
+      matchesDetails(q, supplier.email, supplier.address, supplier.paymentTerms, supplier.status, supplier.createdAt,
+        supplier.categories, supplier.brands, purchaseOrders.filter(po => po.supplierId === supplier.id).length);
   });
 
   const supplierList = usePaginatedList(filteredSuppliers, { resetKey: JSON.stringify([searchQuery, statusFilter]), sortOptions: SUPPLIER_SORTS });
@@ -105,7 +112,7 @@ onChange={e => setSearchQuery(e.target.value)} onClear={() => setSearchQuery('')
           <FilterSelect label="Supplier status" value={statusFilter} onChange={setStatusFilter} options={[
             { value: 'ALL', label: `All (${totalCount})` },
             { value: 'ACTIVE', label: `Active (${activeCount})` },
-            { value: 'INACTIVE', label: `Inactive (${inactiveCount})` },
+            { value: 'INACTIVE', label: `Deactivated (${inactiveCount})` },
           ]} />
           <SortSelect list={supplierList} />
         </div>
@@ -148,6 +155,7 @@ onChange={e => setSearchQuery(e.target.value)} onClear={() => setSearchQuery('')
                   return (
                     <tr
                       key={supplier.id}
+                      data-record-focused={focusId === supplier.id || undefined}
                       onClick={() => setSelectedSupplier(supplier)}
                       className="interactive-row"
                     >
@@ -195,9 +203,7 @@ onChange={e => setSearchQuery(e.target.value)} onClear={() => setSearchQuery('')
 
                       {/* Status Toggle */}
                       <td >
-                        <Badge tone={supplier.status === 'ACTIVE' ? 'success' : 'neutral'}>
-                          {supplier.status}
-                        </Badge>
+                        <AccountStatusBadge status={supplier.status} />
                       </td>
 
                       {/* Actions */}
@@ -207,7 +213,8 @@ onChange={e => setSearchQuery(e.target.value)} onClear={() => setSearchQuery('')
                             <ActivationButton isActive={supplier.status === 'ACTIVE'} onClick={async event => {
                               event.stopPropagation();
                               const result = await toggleSupplierStatus(supplier.id);
-                              if (result?.success === false) setFeedbackMessage({ type: 'error', text: result.message });
+                              if (result?.success) publishAction(`${supplier.name} ${supplier.status === 'ACTIVE' ? 'deactivated' : 'activated'} successfully.`);
+                              else if (result?.success === false) setFeedbackMessage({ type: 'error', text: result.message });
                             }} />
                             <Button variant="edit"
                               onClick={(e) => {
@@ -252,32 +259,12 @@ onChange={e => setSearchQuery(e.target.value)} onClear={() => setSearchQuery('')
         }}
       />
 
-      {/* Delete Confirmation Modal */}
-      {deleteConfirm && (
-        <ModalPortal onClose={() => { if (!isDeleting) setDeleteConfirm(null); }}><div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div aria-busy={isDeleting} className="relative bg-white rounded-2xl shadow-xl max-w-sm w-full p-6 space-y-4 animate-in fade-in">
-            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center text-xl mx-auto">{"\n              "}<Icon name="trash" />{"\n            "}</div>
-            <div className="text-center space-y-1">
-              <h4 className="text-sm font-bold text-slate-900">Remove Supplier?</h4>
-              <p className="text-xs text-slate-500">
-                Are you sure you want to remove <strong>"{deleteConfirm.name}"</strong>?
-              </p>
-            </div>
-            {isDeleting && <p role="status" className="text-xs text-slate-500">Deleting supplier. Please wait...</p>}
-            {deleteError && <p role="alert" className="text-xs text-rose-700">{deleteError}</p>}
-            <div className="flex items-center gap-2 pt-2">
-              <ModalCloseButton onClick={() => setDeleteConfirm(null)} disabled={isDeleting} className="absolute top-4 right-4" />
-              <Button
-                onClick={() => handleDelete(deleteConfirm)}
-                disabled={isDeleting}
-                variant="destructive" className="flex-1"
-              >
-                {isDeleting ? 'Deleting...' : 'Delete'}
-              </Button>
-            </div>
-          </div>
-        </div></ModalPortal>
-      )}
+      {deleteConfirm && <DeleteDialog title="Delete Supplier?" subtitle="Permanent supplier removal"
+        onClose={() => setDeleteConfirm(null)} onConfirm={() => handleDelete(deleteConfirm)}
+        busy={isDeleting} error={deleteError} confirmLabel="Yes, Delete Supplier">
+        <p>Are you sure you want to permanently delete <strong>"{deleteConfirm.name}"</strong>?</p>
+      </DeleteDialog>}
+
     </div>
   );
 }

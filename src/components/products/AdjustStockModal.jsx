@@ -1,3 +1,4 @@
+import { finishAction } from '../../hooks/actionFeedback';
 import Form from '../ui/Form';
 import NumberInput from '../ui/NumberInput';
 import Icon from '../ui/Icon';
@@ -11,7 +12,7 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { useData } from '../../context/DataContext';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 
-export default function AdjustStockModal({ isOpen, onClose, product = null }) {
+export default function AdjustStockModal({ isOpen, onClose, product = null, onSaved }) {
   const { products, adjustStock } = useData();
   const modalRef = useRef(null);
   const productSearchRef = useRef(null);
@@ -175,14 +176,8 @@ export default function AdjustStockModal({ isOpen, onClose, product = null }) {
     try {
       const res = await adjustStock(targetProduct.id, delta, reason);
       if (res.success) {
-        const actionLabel = adjustmentType === 'ADD' ? 'Restock complete!' : 'Deduction complete!';
-        const verbLabel = adjustmentType === 'ADD' ? 'Added' : 'Deducted';
-        setSuccess(
-          `${actionLabel} ${verbLabel} ${inputQty} ${unitLabel}. Stock updated from ${currentQty} to ${res.newStock} ${unitLabel}.`
-        );
-        closeTimerRef.current = setTimeout(() => {
-          onClose();
-        }, 1100);
+        finishAction({ message: 'Stock adjusted successfully.', onClose, onSaved, item: targetProduct });
+        return;
       } else {
         setError(res.message || 'Failed to update stock.');
       }
@@ -427,7 +422,7 @@ export default function AdjustStockModal({ isOpen, onClose, product = null }) {
           )}
 
           {/* Actions */}
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+          <div className="sticky-form-actions flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
             
             <Button
               ref={submitBtnRef}

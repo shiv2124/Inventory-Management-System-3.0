@@ -1,3 +1,4 @@
+import { finishAction } from '../../hooks/actionFeedback';
 import Form from '../ui/Form';
 import Button from '../ui/Button';
 import NumberInput from '../ui/NumberInput';
@@ -14,7 +15,7 @@ import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import { useProductPickerKeyboard } from '../../hooks/useProductPickerKeyboard';
 import { prQuantityIssue } from '../../utils/prQuantity';
 
-export default function CreatePRModal({ isOpen, onClose, prefillProduct = null, existingPR = null }) {
+export default function CreatePRModal({ isOpen, onClose, onSaved, prefillProduct = null, existingPR = null }) {
   const { products, createPurchaseRequisition, resubmitPurchaseRequisition, getIncomingQtyForProduct } = useData();
   const { can } = useAuth();
   const canViewCost = can('products_view_cost');
@@ -151,7 +152,8 @@ export default function CreatePRModal({ isOpen, onClose, prefillProduct = null, 
     try {
       const res = await (existingPR ? resubmitPurchaseRequisition(existingPR.id, { priority, notes, items }) : createPurchaseRequisition({ priority, notes, items }));
       if (res.success) {
-        onClose();
+        finishAction({ message: existingPR ? 'PR resubmitted for approval.' : `PR ${res.item?.prNumber || ''} created and submitted for approval.`, onClose, onSaved, item: res.item });
+        return;
       } else {
         setError(res.message || 'Failed to create Purchase Requisition.');
       }
@@ -219,7 +221,7 @@ export default function CreatePRModal({ isOpen, onClose, prefillProduct = null, 
 
           {/* Search Catalog */}
           <div className="relative">
-            <label className="block font-bold text-slate-800 mb-1">Add Items to Requisition</label>
+            <label className="block font-bold text-slate-800 mb-1">Add Items to Requisition *</label>
             <Input maxLength={40} ref={searchRef} type="text" className="w-full" placeholder="Search product by name, barcode, or SKU..." value={productSearch}
               role="combobox" aria-label="Search products to add to requisition" aria-expanded={isSearchOpen} aria-controls="pr-product-options" aria-autocomplete="list"
               aria-activedescendant={isSearchOpen && availableProducts[activeIndex] ? 'pr-product-option-' + activeIndex : undefined}
@@ -306,7 +308,7 @@ export default function CreatePRModal({ isOpen, onClose, prefillProduct = null, 
                           ref={node => { quantityRefs.current[item.productId] = node; }}
                           
                           onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); submitRef.current?.focus(); } }}
-                          min="1"
+                          min="1" required
                           aria-label={`${item.productName}: requested quantity`}
                           error={quantityErrorId === item.productId ? 'Enter a whole quantity greater than 0.' : ''}
                           value={item.requestedQty}
@@ -328,7 +330,7 @@ export default function CreatePRModal({ isOpen, onClose, prefillProduct = null, 
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <div className="sticky-form-actions flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
             
             <Button
               ref={submitRef}

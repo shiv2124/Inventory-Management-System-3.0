@@ -1,3 +1,5 @@
+import { brandCategoryIds } from '../../data/catalogPolicy';
+import { finishAction } from '../../hooks/actionFeedback';
 import Form from '../ui/Form';
 import NumberInput from '../ui/NumberInput';
 import Icon from '../ui/Icon';
@@ -56,7 +58,7 @@ const INITIAL_FORM_STATE = {
   reorderLevel: '10'
 };
 
-export default function AddProductModal({ isOpen, onClose, productToEdit = null }) {
+export default function AddProductModal({ isOpen, onClose, productToEdit = null, onSaved }) {
   const { products = [], categories, brands, addProduct, editProduct } = useData();
   const { currentUser, can } = useAuth();
   const modalRef = useRef(null);
@@ -111,6 +113,8 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null 
     formData.departmentId && c.parentId === formData.departmentId
   );
 
+  const availableBrands = brands.filter(b => brandCategoryIds(b).includes(formData.departmentId) && b.status !== 'REJECTED');
+
   // Track open state so we ONLY reset/populate when the modal transitions from closed -> open
   const wasOpenRef = useRef(false);
 
@@ -151,6 +155,11 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null 
     wasOpenRef.current = isOpen;
   }, [isOpen, productToEdit]);
 
+  useEffect(() => {
+    if (!success) return;
+    const timer = setTimeout(() => setSuccess(''), 4000);
+    return () => clearTimeout(timer);
+  }, [success]);
   if (!isOpen) return null;
 
   // Generic Field Updater
@@ -263,12 +272,9 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null 
         }
         const res = await editProduct(productToEdit.id, editablePayload);
         if (res?.success) {
-          setSuccess(`Product "${payload.name}" updated successfully!`);
-          setTimeout(() => {
-            setIsSubmitting(false);
-            setFormData(INITIAL_FORM_STATE);
-            onClose();
-          }, 1000);
+          setIsSubmitting(false);
+        finishAction({ message: `Product "${payload.name}" updated successfully.`, onClose, onSaved, item: res.item });
+          return;
         } else {
           setError(res?.message || 'Failed to update product.');
           setIsSubmitting(false);
@@ -276,13 +282,9 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null 
       } else {
         const res = await addProduct(payload, currentUser);
         if (res?.success) {
-          setSuccess(res.message);
-          setTimeout(() => {
-            // Reset form to blank so next add product starts clean!
-            setIsSubmitting(false);
-            setFormData(INITIAL_FORM_STATE);
-            onClose();
-          }, 1200);
+          setIsSubmitting(false);
+        finishAction({ message: res.message?.toLowerCase().includes('approval') ? res.message : `Product "${payload.name}" created successfully.`, onClose, onSaved, item: res.item });
+          return;
         } else {
           setError(res?.message || 'Failed to add product.');
           setIsSubmitting(false);
@@ -391,6 +393,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null 
                     onChange={val => {
                       updateField('departmentId', val);
                       updateField('subCategoryId', '');
+                      updateField('brand', '');
                     }}
                     onSelectAndNext={selected => (categories.some(c => c.parentId === selected) ? subCatRef : brandRef).current?.focus()}
                     options={departments.map(d => ({
@@ -439,7 +442,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null 
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="font-semibold text-slate-700">Brand</label>
-                    {canEditDetails && canCreateBrand && (
+                    {canEditDetails && canCreateBrand && formData.departmentId && (
                       <button
                         type="button"
                         onClick={() => setIsAddBrandOpen(true)}
@@ -452,7 +455,8 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null 
                   <CustomSelect
                     ref={brandRef}
                     searchable menuPlacement="floating" ariaLabel="Brand"
-                    disabled={!canEditDetails}
+                    disabled={!canEditDetails || !formData.departmentId}
+                    disabledPlaceholder={!canEditDetails ? 'Locked' : 'Pick Category First'}
                     value={formData.brand}
                     onChange={val => updateField('brand', val)}
                     onSelectAndNext={() => barcodeRef.current?.focus()}
@@ -461,12 +465,12 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null 
                       ...(formData.brand && !brands.some(b => b.name === formData.brand)
                         ? [{ value: formData.brand, label: `${formData.brand} (Unavailable — choose another)` }]
                         : []),
-                      ...brands.map(b => ({
+                      ...availableBrands.map(b => ({
                         value: b.name,
                         label: `${b.name}${b.status === 'PENDING_APPROVAL' ? ' (Pending Approval)' : ''}`
                       }))
                     ]}
-                    createLabel={canEditDetails && canCreateBrand ? 'Create Custom Brand' : ''}
+                    createLabel={canEditDetails && canCreateBrand && formData.departmentId ? 'Create Custom Brand' : ''}
                     onCreateCustom={name => { setCatalogInitialName(name || ''); setIsAddBrandOpen(true); }}
                   />
                 </div>
@@ -626,7 +630,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null 
             </div>
 
             {/* Bottom Actions */}
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 shrink-0">
+            <div className="sticky-form-actions flex items-center justify-end gap-2 pt-3 border-t border-slate-100 shrink-0">
               
               <button
                 ref={submitBtnRef}
@@ -661,6 +665,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null 
         presetParentId={null}
         forceSubCategory={false}
         onSuccess={newDept => {
+          setSuccess('Category added and selected.');
           setFormData(prev => ({
             ...prev,
             departmentId: newDept.id,
@@ -680,6 +685,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null 
         presetParentId={formData.departmentId || null}
         forceSubCategory={true}
         onSuccess={newSubCat => {
+          setSuccess('Sub-category added and selected.');
           setFormData(prev => ({
             ...prev,
             departmentId: newSubCat.parentId || prev.departmentId,
@@ -690,6 +696,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null 
       />
 
       <AddBrandModal
+        presetCategoryId={formData.departmentId}
         isOpen={isAddBrandOpen}
         initialName={catalogInitialName}
         onClose={() => {
@@ -697,6 +704,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null 
           setIsAddBrandOpen(false);
         }}
         onSuccess={newBrand => {
+          setSuccess('Brand added and selected.');
           setFormData(prev => ({
             ...prev,
             brand: newBrand.name

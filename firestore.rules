@@ -370,7 +370,7 @@ service cloud.firestore {
     function isValidBrand(data, brandId) {
       return hasRequiredFields(['name', 'status']) &&
              hasOnlyAllowedFields([
-               'id', 'name', 'origin', 'status',
+               'id', 'name', 'origin', 'categoryId', 'categoryIds', 'status',
                'createdBy', 'createdByUid', 'createdByRole',
                'createdAt', 'updatedAt'
              ]) &&
@@ -380,6 +380,21 @@ service cloud.firestore {
              data.status is string && data.status in ['ACTIVE', 'PENDING_APPROVAL'] &&
              isOptionalString(data, 'createdBy', 100) &&
              isOptionalString(data, 'createdByUid', 128);
+    }
+
+    function validBrandRoot(id, status) {
+      let category = get(/databases/$(database)/documents/stores/$(myStoreId())/categories/$(id)).data;
+      return id is string && id.size() > 0 && !id.matches('.*[/].*')
+        && isRootCategory(category)
+        && (category.status == 'ACTIVE' || (status == 'PENDING_APPROVAL' && category.status == 'PENDING_APPROVAL'));
+    }
+    function validBrandCategory(data) {
+      let ids = data.get('categoryIds', [data.get('categoryId', '')]);
+      return ids is list && ids.size() > 0 && ids.size() <= 3
+        && data.get('categoryId', '') == ids[0]
+        && validBrandRoot(ids[0], data.status)
+        && (ids.size() < 2 || validBrandRoot(ids[1], data.status))
+        && (ids.size() < 3 || validBrandRoot(ids[2], data.status));
     }
 
     function hasProductSKU(data) {
@@ -438,16 +453,22 @@ service cloud.firestore {
           && activeRootCategory(parentId)))
         && (data.get('departmentId', '') == '' || data.departmentId == cat.get('parentId', null) || data.departmentId == catId && isRootCategory(cat))
         && (data.get('subCategoryId', null) == null || data.subCategoryId == catId && isSubCategory(cat))
-        && (data.get('brand', 'Store Brand') == 'Store Brand' || activeBrand(brandId, data.brand));
+        && (data.get('brand', 'Store Brand') == 'Store Brand' || activeBrand(brandId, data.brand, parentId == null ? catId : parentId));
     }
     function activeRootCategory(parentId) {
       let parent = get(/databases/$(database)/documents/stores/$(myStoreId())/categories/$(parentId)).data;
       return parent.status == 'ACTIVE' && isRootCategory(parent);
     }
-    function activeBrand(brandId, brandName) {
+    function productRootCategory(data) {
+      let id = data.get('categoryId', '');
+      let category = get(/databases/$(database)/documents/stores/$(myStoreId())/categories/$(id)).data;
+      return category.get('parentId', null) == null ? id : category.parentId;
+    }
+    function activeBrand(brandId, brandName, categoryId) {
       let brand = get(/databases/$(database)/documents/stores/$(myStoreId())/brands/$(brandId)).data;
       return brandId is string && brandId.size() > 0 && !brandId.matches('.*[/].*')
-        && brand.status == 'ACTIVE' && brand.name == brandName;
+        && brand.status == 'ACTIVE' && brand.name == brandName
+        && categoryId in brand.get('categoryIds', [brand.get('categoryId', '')]);
     }
 
     function canUpdateProduct(id) {
@@ -473,8 +494,8 @@ service cloud.firestore {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       let data = request.resource.data;
       return (!changed.hasAny(['categoryId']) || activeCategory(data.get('categoryId', '')))
-        && (!changed.hasAny(['brand', 'brandId']) || data.get('brand', 'Store Brand') == 'Store Brand'
-          || activeBrand(data.get('brandId', ''), data.get('brand', '')));
+        && (!changed.hasAny(['brand', 'brandId', 'categoryId', 'departmentId']) || data.get('brand', 'Store Brand') == 'Store Brand'
+          || activeBrand(data.get('brandId', ''), data.get('brand', ''), productRootCategory(data)));
     }
     function productUpdateValid(id) {
       let data = request.resource.data;
@@ -574,7 +595,7 @@ service cloud.firestore {
              itemData.keys().hasOnly([
                'id', 'uid', 'name', 'email', 'roleId', 'isActive', 'status', 'storeId',
                'storeName', 'description', 'permissions', 'oldPermissions',
-               'parentId', 'origin', 'brand', 'brandId', 'categoryId', 'departmentId',
+               'parentId', 'origin', 'brand', 'brandId', 'categoryId', 'categoryIds', 'departmentId',
                'subCategoryId', 'barcode', 'sku', 'unit', 'purchasePrice',
                'costPrice', 'mrp', 'sellingPrice', 'gstPercent', 'marginPercent',
                'returnable', 'stockRotation', 'stockQuantity', 'reorderLevel',
@@ -836,9 +857,9 @@ service cloud.firestore {
         && request.resource.data.initialMinimumMargin is number && request.resource.data.initialMinimumMargin > 0 && request.resource.data.initialMinimumMargin < 100
         && request.resource.data.createdByUid == request.auth.uid;
       allow update: if (isSuperAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','status','updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','updatedAt'])
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
-        && request.resource.data.status in ['ACTIVE','PAUSED'])
+        && request.resource.data.status == resource.data.status)
         || (storeAccess(storeId) && isOwner()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
           && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 100);
@@ -1061,7 +1082,9 @@ service cloud.firestore {
           || (ticket.type != 'PRODUCT' && getAfter(target).data.status == 'PENDING_APPROVAL'
             && getAfter(target).data.createdByUid == ticket.submittedByUid
             && getAfter(target).data.name == data.name
-            && getAfter(target).data.get('parentId', null) == data.get('parentId', null));
+            && getAfter(target).data.get('parentId', null) == data.get('parentId', null)
+            && (ticket.type != 'BRAND' || (getAfter(target).data.get('categoryId', '') == data.get('categoryId', '')
+              && getAfter(target).data.get('categoryIds', []) == data.get('categoryIds', []))));
     }
     function catalogType(type) { return type in ['PRODUCT', 'BRAND', 'CATEGORY', 'SUBCATEGORY']; }
     function catalogCollection(type) { return type == 'PRODUCT' ? 'products' : type == 'BRAND' ? 'brands' : 'categories'; }
@@ -1184,6 +1207,7 @@ service cloud.firestore {
                     'categories_edit', 'subcategories_edit',
                     'categories_delete', 'subcategories_delete',
                     'categories_approve', 'subcategories_approve',
+                    'brands_view', 'brands_propose', 'brands_create', 'brands_edit', 'brands_delete', 'brands_approve', 'brands_manage',
                     'catalog_propose', 'categories_manage', 'approve_catalog'
                   ]));
 
@@ -1218,6 +1242,7 @@ service cloud.firestore {
     match /stores/{storeId}/brands/{id} {
       allow read: if storeAccess(storeId) && (isOwner()
                   || hasAnyPerm([
+                    'categories_view', 'categories_edit', 'categories_create', 'categories_propose', 'categories_approve',
                     'stock_view', 'stock_adjust', 'grn_create', 'grn_view', 'pr_view', 'po_create', 'po_approve', 'pos_billing',
                     'suppliers_manage',
                     'products_view', 'products_create', 'products_propose', 'products_approve',
@@ -1227,7 +1252,7 @@ service cloud.firestore {
                     'brands_manage', 'catalog_propose', 'approve_catalog'
                   ]));
 
-      allow create: if storeAccess(storeId) && (uniqueIdentity('brands', id, request.resource.data) && ((isOwner() && request.resource.data.get('name','').size() > 0 && request.resource.data.name.size() <= 50)
+      allow create: if storeAccess(storeId) && validBrandCategory(request.resource.data) && (uniqueIdentity('brands', id, request.resource.data) && ((isOwner() && request.resource.data.get('name','').size() > 0 && request.resource.data.name.size() <= 50)
                     || (
                       isValidBrand(request.resource.data, id)
                       && (!('createdByUid' in request.resource.data) || request.resource.data.createdByUid == request.auth.uid)
@@ -1235,12 +1260,12 @@ service cloud.firestore {
                       && (request.resource.data.status == 'PENDING_APPROVAL' || hasAnyPerm(['brands_create', 'brands_manage']))
                     )));
 
-      allow update: if storeAccess(storeId) && (((!request.resource.data.diff(resource.data).affectedKeys().hasAny(['name']) && !(resource.data.status == 'PENDING_APPROVAL' && request.resource.data.status == 'ACTIVE')) || uniqueIdentity('brands', id, request.resource.data)) && ((isOwner() && request.resource.data.get('name','').size() > 0 && request.resource.data.name.size() <= 50)
+      allow update: if storeAccess(storeId) && ((!request.resource.data.diff(resource.data).affectedKeys().hasAny(['categoryId', 'categoryIds', 'status']) && !('categoryId' in request.resource.data)) || validBrandCategory(request.resource.data)) && (((!request.resource.data.diff(resource.data).affectedKeys().hasAny(['name']) && !(resource.data.status == 'PENDING_APPROVAL' && request.resource.data.status == 'ACTIVE')) || uniqueIdentity('brands', id, request.resource.data)) && ((isOwner() && request.resource.data.get('name','').size() > 0 && request.resource.data.name.size() <= 50)
                     || (
                       isValidBrand(request.resource.data, id)
                       && areImmutableFieldsUnchanged(['id', 'createdBy', 'createdByUid', 'createdByRole', 'createdAt'])
                       && hasAnyPerm(['brands_edit', 'brands_approve', 'brands_manage', 'approve_catalog'])
-                      && (areImmutableFieldsUnchanged(['name', 'origin']) || hasAnyPerm(['brands_edit', 'brands_manage']))
+                      && (areImmutableFieldsUnchanged(['name', 'origin', 'categoryId', 'categoryIds']) || hasAnyPerm(['brands_edit', 'brands_manage']))
                       && (
                         (('status' in resource.data) && request.resource.data.status == resource.data.status)
                         || (('status' in resource.data) && resource.data.status == 'PENDING_APPROVAL' && request.resource.data.status == 'ACTIVE' && hasAnyPerm(['brands_approve', 'approve_catalog']))
@@ -1275,7 +1300,7 @@ service cloud.firestore {
         && hasProductSKU(request.resource.data)
         && activeCategory(request.resource.data.get('categoryId', ''))
         && (request.resource.data.get('brand', 'Store Brand') == 'Store Brand'
-          || activeBrand(request.resource.data.get('brandId', ''), request.resource.data.get('brand', '')))
+          || activeBrand(request.resource.data.get('brandId', ''), request.resource.data.get('brand', ''), productRootCategory(request.resource.data)))
         && uniqueProductIdentity(id, request.resource.data)
         && (!isOwner() || (request.resource.data.get('name','').size() > 0 && request.resource.data.name.size() <= 100
           && request.resource.data.get('sku','').size() <= 40 && request.resource.data.get('barcode','').size() <= 40
@@ -1751,10 +1776,10 @@ service cloud.firestore {
       return a.status == 'PENDING' || (a.status == 'READY' && a.approvedBy == request.auth.uid
         && a.batchId == layer.batchId && a.priceVersion == price.version
         && a.policyScope == binding.scope && a.policyStamp == binding.version
-        && cost is int && cost > 0 && price.pricePaise <= label.mrpPaise && binding.minimum != null && binding.minimum >= 0
+        && cost is int && cost > 0 && cost < label.mrpPaise && price.pricePaise <= label.mrpPaise && binding.minimum != null && binding.minimum >= 0
         && a.expiresAt == expiryMillis(label) && request.time.toMillis() <= a.expiresAt
-        && ((price.pricePaise-cost)*100 >= binding.minimum*price.pricePaise
-          || (can('margin_exceptions') && a.get('exception',false) == true && a.validUntil is string)));
+        && !a.get('exception',false)
+        && (price.pricePaise-cost)*100 >= binding.minimum*price.pricePaise);
     }
     function approvalAt(id,d,i) { return i >= d.changedLayerIds.size() || validLayerApproval(id,d.changedLayerIds[i],d.layers[d.changedLayerIds[i]]); }
     match /stores/{storeId}/pricing_rule_bindings/{id} {
@@ -1872,8 +1897,7 @@ service cloud.firestore {
       return a.quantity is number && a.quantity > 0 && approval.status == 'READY' && approval.batchId == a.batchId
         && approval.priceVersion == guard.priceVersion && approval.epoch == guard.epoch
         && request.time.toMillis() <= approval.expiresAt
-        && (!approval.get('exception', false) || (approval.get('validUntil', '') != ''
-          && request.time.toMillis() <= expiryMillis({'expiryDate': approval.validUntil})))
+        && !approval.get('exception', false)
         && line.totalPaise*1000 >= approval.minimumSalePricePaise*line.quantityMilli;
     }
     function allocationAt(line,i,guard) { return i >= line.batchAllocations.size() || validAllocation(line.productId,line.batchAllocations[i],line,guard); }

@@ -1,5 +1,5 @@
 import react from '@vitejs/plugin-react'
-import { createLogger, defineConfig } from 'vite'
+import { createLogger, defineConfig, loadEnv } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import { stripVTControlCharacters } from 'node:util'
 
@@ -10,8 +10,26 @@ logger.info = (message, options) => {
   originalInfo(message, options)
 }
 
+function localStaffApi() {
+  return {
+    name: 'local-staff-api',
+    apply: 'serve',
+    async configureServer(server) {
+      const env = loadEnv(server.config.mode, server.config.envDir, '')
+      for (const key of ['FIREBASE_SERVICE_ACCOUNT_JSON', 'VITE_FIREBASE_PROJECT_ID']) {
+        if (!process.env[key] && env[key]) process.env[key] = env[key]
+      }
+      const { localStaffDeletion } = await import('./functions/localStaffDeletion.js')
+      server.middlewares.use(localStaffDeletion)
+    },
+  }
+}
+
 export default defineConfig({
   customLogger: logger,
-  server: { host: '0.0.0.0' },
-  plugins: [react(), tailwindcss()],
+  server: {
+    host: '0.0.0.0',
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/*firebase-adminsdk*.json'] },
+  },
+  plugins: [react(), tailwindcss(), localStaffApi()],
 })

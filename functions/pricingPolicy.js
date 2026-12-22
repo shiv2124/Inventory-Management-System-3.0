@@ -21,11 +21,11 @@ export function stockEligibility(layer, group, pricePaise, rule, today) {
   if (typeof layer.sparkEligible === 'boolean') return layer.sparkEligible ? 'READY' : 'PRICING_REVIEW';
   if (!Number.isSafeInteger(layer.unitCostPaise) || layer.unitCostPaise <= 0) return 'COST_MISSING';
   if (!(pricePaise > 0)) return 'PRICE_MISSING';
+  if (!(group.mrpPaise > 0)) return 'MRP_MISSING';
+  if (layer.unitCostPaise >= group.mrpPaise) return 'MRP_CONFLICT';
   if (group.mrpPaise > 0 && pricePaise > group.mrpPaise) return 'MRP_CONFLICT';
   if (rule.minimum === null) return 'POLICY_MISSING';
-  const exception = layer.exception;
-  const validException = exception && exception.pricePaise === pricePaise && exception.minimum === rule.minimum && (!exception.validUntil || exception.validUntil >= today);
-  if (!validException && marginPercent(pricePaise, layer.unitCostPaise) + 1e-8 < rule.minimum) return 'LOW_MARGIN';
+  if (marginPercent(pricePaise, layer.unitCostPaise) + 1e-8 < rule.minimum) return 'LOW_MARGIN';
   return 'READY';
 }
 export function stockSummary(groups, layers, pricePaise, rule, today, physical) {

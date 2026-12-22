@@ -1,3 +1,4 @@
+import { finishAction } from '../../hooks/actionFeedback';
 import { purchaseUnitCost, purchaseCostIssue } from '../../utils/purchaseCost';
 import { commonPRSupplier, eligiblePRLines, firstPRSupplier, hasEligiblePRLines } from '../../utils/prSupplierSelection';
 import { suggestedDeliveryDate, deliveryDateIssue } from '../../utils/purchaseDeliveryDate';
@@ -18,7 +19,7 @@ import { supplierProductIds, supplierOrderIssue } from '../../utils/supplierProd
 import { isApprovedPR, prAllocation } from '../../utils/prAllocation';
 import useDeviceDate from '../../hooks/useDeviceDate';
 
-export default function CreatePOModal({ isOpen, onClose, sourcePR = null, onPreparePR }) {
+export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = null, onPreparePR }) {
   const { suppliers, products, purchaseRequisitions = [], purchaseOrders = [], createPurchaseOrder } = useData();
   const { can } = useAuth();
   const canAutoApprovePO = can('po_approve');
@@ -226,7 +227,8 @@ export default function CreatePOModal({ isOpen, onClose, sourcePR = null, onPrep
 
       const res = await createPurchaseOrder(payload);
       if (res.success) {
-        onClose();
+        finishAction({ message: res.item?.status === 'PENDING_APPROVAL' ? `PO ${res.item?.poNumber || ''} created and submitted for approval.` : `PO ${res.item?.poNumber || ''} created successfully.`, onClose, onSaved, item: res.item });
+        return;
       } else {
         setError(res.message || 'Failed to create Purchase Order.');
       }
@@ -353,7 +355,7 @@ export default function CreatePOModal({ isOpen, onClose, sourcePR = null, onPrep
             {supplierIssue && <p role="status" className="p-3 rounded-lg border border-amber-200 bg-amber-50 text-amber-800">{supplierIssue}</p>}
             <div className="flex items-center justify-between">
               <label className="font-bold text-slate-800 text-xs">
-                Add Items to Order ({orderItems.length} added)
+                Add Items to Order * ({orderItems.length} added)
               </label>
               <span className="text-[11px] text-slate-400">
                 Search product catalog by name, barcode, or SKU
@@ -477,7 +479,7 @@ export default function CreatePOModal({ isOpen, onClose, sourcePR = null, onPrep
                             ref={node => { quantityRefs.current[item.productId] = node; }}
                             
                             onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); costRefs.current[item.productId]?.focus(); } }}
-                            min="1"
+                            min="1" required
                             max={linkedPR ? remainingPR.find(line => line.productId === item.productId)?.remaining || 0 : undefined}
                             value={item.orderQty}
                             readOnly={!!linkedPR}
@@ -493,7 +495,7 @@ export default function CreatePOModal({ isOpen, onClose, sourcePR = null, onPrep
                             ref={node => { costRefs.current[item.productId] = node; }}
                             
                             onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); focusAfterItemCost(item.productId); } }}
-                            min="0.01"
+                            min="0.01" required
                             step="0.01"
                             value={item.unitCost}
                             onChange={e => handleItemChange(item.productId, 'unitCost', e.target.value)}

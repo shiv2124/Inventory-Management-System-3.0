@@ -1,7 +1,8 @@
 import {AVAILABILITY_OPTIONS,matchesAvailability} from '../../services/pricingView';
+import { matchesDetails, productDetailValues } from '../../utils/detailSearch';
 import {availabilitySummary} from '../../services/stockPresentation';
 import usePricingViews from '../../hooks/usePricingViews';
-import {useState} from 'react';
+import {useState,useEffect} from 'react';
 import {Link,useSearchParams} from 'react-router-dom';
 import {useData} from '../../context/DataContext';
 import {useAuth} from '../../context/AuthContext';
@@ -29,6 +30,8 @@ export default function StockOverview(){
   const availability=AVAILABILITY_OPTIONS.some(option=>option.value===params.get('availability'))?params.get('availability'):'ALL';
   const [search,setSearch]=useState(''),[category,setCategory]=useState('ALL'),[brand,setBrand]=useState('ALL'),[status,setStatus]=useState('ALL');
   const [adjustment,setAdjustment]=useState(null),[selectedId,setSelectedId]=useState(null);
+  const focusId=params.get('focus');
+  useEffect(()=>{if(focusId){setSearch('');setCategory('ALL');setBrand('ALL');setStatus('ALL');}},[focusId]);
   function setAvailability(value){const next=new URLSearchParams(params);next.set('availability',value);setParams(next);}
   function closeStock(){setSelectedId(null);const next=new URLSearchParams(params);next.delete('product');next.delete('batch');next.delete('receipt');setParams(next);}
   const selectedProduct=products.find(product=>product.id===(selectedId||params.get('product')));
@@ -36,7 +39,7 @@ export default function StockOverview(){
   const filtered=tracked.filter(product=>{
     const parent=categories.find(item=>item.id===product.categoryId),departmentId=product.departmentId||parent?.parentId||parent?.id,selectedBrand=brands.find(item=>item.id===brand)?.name;
     const brandMatch=brand==='ALL'||product.brandId===brand||Boolean(selectedBrand&&product.brand?.toLowerCase()===selectedBrand.toLowerCase());
-    const searchMatch=[product.name,product.sku,product.barcode,product.brand].some(value=>value?.toLowerCase().includes(search.trim().toLowerCase()));
+    const searchMatch=matchesDetails(search, productDetailValues(product,categories,{sellingPrice:can('selling_price_view'),mrp:can('mrp_view'),cost:can('products_view_cost')}),stockStatus(product),getIncomingQtyForProduct(product.id));
     const statusMatch=status==='ALL'||(status==='PIPELINE'?getIncomingQtyForProduct(product.id)>0:stockStatus(product)===status);
     return brandMatch&&searchMatch&&statusMatch&&(category==='ALL'||departmentId===category)&&matchesAvailability(availabilitySummary(product,viewById.get(product.id)),availability);
   });
@@ -52,7 +55,7 @@ export default function StockOverview(){
     </div></ListToolbar>
     {!filtered.length?<div className="panel-empty">No products match these stock filters.</div>:<TableScroll><Table><thead><tr><th>Product / SKU</th><th>Physical stock</th><th>Sellable</th><th className="text-right">Actions</th></tr></thead><tbody>{list.items.map(product=>{
       const view=viewById.get(product.id),summary=availabilitySummary(product,view),state=stockStatus(product),unit=product.unit||'pcs';
-      return <tr key={product.id} className="interactive-row" tabIndex={0} aria-label={`View stock details for ${product.name}`} onClick={()=>setSelectedId(product.id)} onKeyDown={event=>{if(event.target===event.currentTarget&&['Enter',' '].includes(event.key)){event.preventDefault();setSelectedId(product.id);}}}>
+      return <tr key={product.id} data-record-focused={focusId === product.id || undefined} className="interactive-row" tabIndex={0} aria-label={`View stock details for ${product.name}`} onClick={()=>setSelectedId(product.id)} onKeyDown={event=>{if(event.target===event.currentTarget&&['Enter',' '].includes(event.key)){event.preventDefault();setSelectedId(product.id);}}}>
         <td><p className="font-semibold">{product.name}</p><p className="text-[11px] text-slate-400">{product.sku||product.barcode||'No SKU'}</p><p className="stock-subtext">{product.brand||'No brand'} · {getCategoryPath(product.categoryId)}</p>{product.status==='ARCHIVED'&&<Badge>Archived catalog item</Badge>}</td>
         <td><p className="font-semibold">{summary.physical} {unit}</p><div className="mt-1"><Badge tone={state==='IN_STOCK'?'success':state==='LOW_STOCK'?'warning':'danger'}>{state==='IN_STOCK'?'Healthy':state==='LOW_STOCK'?'Low stock':'Out of stock'}</Badge></div><p className="stock-subtext">Reorder {product.reorderLevel??10} · Incoming {getIncomingQtyForProduct(product.id)}</p></td>
         <td className="font-semibold text-emerald-700">{summary.sellable} {unit}</td>

@@ -1,3 +1,4 @@
+import { finishAction } from '../../hooks/actionFeedback';
 import Form from '../ui/Form';
 import Icon from '../ui/Icon';
 import ModalCloseButton from '../ui/ModalCloseButton';
@@ -17,7 +18,9 @@ export default function AddCategoryModal({
   forceSubCategory = false,
   categoryToEdit = null,
   onSuccess = null,
-  initialName = ''
+  onSaved,
+  initialName = '',
+  submitNameOnEnter = false
 }) {
   const { categories, addCategory, editCategory } = useData();
   const { currentUser, can } = useAuth();
@@ -70,6 +73,11 @@ export default function AddCategoryModal({
     wasOpenRef.current = isOpen;
   }, [isOpen, presetParentId, forceSubCategory, categoryToEdit, initialName]);
 
+  useEffect(() => {
+    if (!success) return;
+    const timer = setTimeout(() => setSuccess(''), 4000);
+    return () => clearTimeout(timer);
+  }, [success]);
   if (!isOpen) return null;
 
   function handleNameKeyDown(event) {
@@ -86,6 +94,10 @@ export default function AddCategoryModal({
       return;
     }
     setError('');
+    if (submitNameOnEnter) {
+      event.currentTarget.form?.requestSubmit();
+      return;
+    }
     submitRef.current?.focus();
   }
 
@@ -124,14 +136,9 @@ export default function AddCategoryModal({
           );
 
       if (res.success) {
-        setSuccess(res.message);
-        if (onSuccess && res.item) {
-          onSuccess(res.item);
-        }
-        setTimeout(() => {
-          setIsSubmitting(false);
-          onClose();
-        }, 700);
+        setIsSubmitting(false);
+        finishAction({ message: res.message, onClose, onSaved, onSuccess, item: res.item });
+        return;
       } else {
         setError(res.message || 'Failed to save category.');
         setIsSubmitting(false);
@@ -237,7 +244,7 @@ export default function AddCategoryModal({
 
 
           {/* Actions */}
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+          <div className="sticky-form-actions flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
             
             <button
               ref={submitRef}
@@ -264,6 +271,7 @@ export default function AddCategoryModal({
         forceSubCategory={false}
         initialName={nestedDeptInitialName}
         onSuccess={newDept => {
+          setSuccess('Category added and selected.');
           if (newDept?.id) {
             setParentId(newDept.id);
           }

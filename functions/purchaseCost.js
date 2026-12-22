@@ -6,6 +6,21 @@ export function purchaseCostIssue(value) {
   return '';
 }
 
+// Large printed MRPs can be genuine, but are often accidental extra digits.
+export function needsMrpConfirmation(mrp, unitCost) {
+  return Number(unitCost) > 0 && Number(mrp) > Number(unitCost) * 2;
+}
+
+export function receiptMrpIssue(mrp, unitCost, confirmed = false) {
+  const amount = Number(mrp), cost = Number(unitCost);
+  if (!Number.isFinite(amount) || amount <= 0 || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.00001)
+    return 'Enter a positive printed MRP with up to two decimal places.';
+  if (!Number.isFinite(cost) || cost <= 0) return 'A valid purchase cost is required.';
+  if (Math.round(amount * 100) <= Math.round(cost * 100)) return 'Printed MRP must be greater than the purchase cost.';
+  if (needsMrpConfirmation(amount, cost) && confirmed !== true) return 'Check the package label and confirm the unusually high MRP.';
+  return '';
+}
+
 export function purchaseUnitCost(product, fallback = '') {
   const value=product?.purchasePrice ?? product?.costPrice ?? fallback;
   return purchaseCostIssue(value) ? '' : Number(value);

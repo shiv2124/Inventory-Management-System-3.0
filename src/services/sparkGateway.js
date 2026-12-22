@@ -235,7 +235,8 @@ export function createSparkGateway(db,getUid){
       return handleSalesAction(store,uid,data);
     }
     if(action==='dispatchStatus')return {record:{status:'UNAVAILABLE'}};
-    if(action==='approveStock'||action==='allowMargin')return approveStock({db,uid,can,data,list,read,priceVersionMap,policyVersionMap,categories});
+    if(action==='allowMargin')deny('Stock below the minimum margin cannot be approved for sale.');
+    if(action==='approveStock')return approveStock({db,uid,can,data,list,read,priceVersionMap,policyVersionMap,categories});
     if(action==='setPolicy'){
       if(!can('margin_manage'))deny('Manage margin policy permission is required.');
       const minimum=data.minimum===''||data.minimum==null?null:Number(data.minimum);if(minimum!==null&&(!Number.isFinite(minimum)||minimum<0||minimum>=100))throw new Error('Minimum margin must be from 0 to less than 100%.');

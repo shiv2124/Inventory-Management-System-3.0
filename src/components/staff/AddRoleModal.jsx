@@ -1,3 +1,4 @@
+import { finishAction } from '../../hooks/actionFeedback';
 import Form from '../ui/Form';
 import Icon from '../ui/Icon';
 import ModalCloseButton from '../ui/ModalCloseButton';
@@ -60,7 +61,7 @@ const ADMIN_MATRIX_ROWS = [
 ];
 const ADMIN_EXTRA_IDS = ['reports_view', 'audit_log_view'];
 
-export default function AddRoleModal({ isOpen, onClose, roleToEdit = null, onSuccess }) {
+export default function AddRoleModal({ isOpen, onClose, roleToEdit = null, onSuccess, onSaved }) {
   const { roles, createRole, updateRole, isAdmin, currentUser } = useAuth();
   const { addApprovalTicket } = useData();
 
@@ -291,12 +292,10 @@ export default function AddRoleModal({ isOpen, onClose, roleToEdit = null, onSuc
         }
       }
 
-      formRef.current?.scrollTo({top:0,behavior:'instant'});
-      onSuccess?.(isAdmin ? res?.item : null);
-      setTimeout(() => {
-        setIsSubmitting(false);
-        onClose();
-      }, 1500);
+      setIsSubmitting(false);
+        finishAction({ message: isAdmin ? (isEditing ? `Role "${trimmedName}" updated successfully.` : `Role "${trimmedName}" created successfully.`) : `Role "${trimmedName}" submitted for approval.`, onClose, onSaved,
+        onSuccess: onSuccess ? () => onSuccess(isAdmin ? res?.item : null) : undefined, item: res?.item });
+      return;
     } catch (err) {
       triggerError(err.message || 'An unexpected error occurred while saving the role.');
       setIsSubmitting(false);
@@ -608,7 +607,7 @@ export default function AddRoleModal({ isOpen, onClose, roleToEdit = null, onSuc
           </div>
 
           {/* Footer Action Buttons */}
-          <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
+          <div className="sticky-form-actions pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
               
             <button
                 type="submit"

@@ -1,3 +1,4 @@
+import { finishAction } from '../../hooks/actionFeedback';
 import Form from '../ui/Form';
 import Icon from '../ui/Icon';
 import ModalCloseButton from '../ui/ModalCloseButton';
@@ -13,7 +14,7 @@ import { expandPermissions } from '../../data/permissions';
 import CustomSelect from '../common/CustomSelect';
 import AddRoleModal from './AddRoleModal';
 
-export default function AddUserModal({ isOpen, onClose , onOpenAddRole}) {
+export default function AddUserModal({ isOpen, onClose , onOpenAddRole, onSaved}) {
   const { roles, currentUser, createUser, isAdmin, hasPermission } = useAuth();
   const { addApprovalTicket } = useData();
 
@@ -48,6 +49,11 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole}) {
   }, [isOpen]);
 
 
+  useEffect(() => {
+    if (!success) return;
+    const timer = setTimeout(() => setSuccess(''), 4000);
+    return () => clearTimeout(timer);
+  }, [success]);
   const currentRole = roles.find(r => r.id === currentUser?.roleId);
   const ownPerms = expandPermissions(currentRole?.permissions || []);
 
@@ -135,15 +141,10 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole}) {
       );
 
       if (res.success) {
-        setSuccess(res.message);
-        setTimeout(() => {
-          setName('');
-          setEmail('');
-          setTempPassword('Mart@2026');
-          setSuccess('');
-          setIsSubmitting(false);
-          onClose();
-        }, 1500);
+        setName(''); setEmail(''); setTempPassword('Mart@2026'); setSuccess('');
+        setIsSubmitting(false);
+        finishAction({ message: res.message, onClose, onSaved, item: res.item });
+        return;
       } else {
         setError(res.message);
         setIsSubmitting(false);
@@ -316,7 +317,7 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole}) {
           </div>
 
           {/* Footer Buttons */}
-          <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
+          <div className="sticky-form-actions pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
             
             <button
               type="submit"

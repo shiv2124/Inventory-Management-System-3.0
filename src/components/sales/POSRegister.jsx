@@ -1,3 +1,4 @@
+import { matchesDetails, productDetailValues } from '../../utils/detailSearch';
 import Form from '../ui/Form';
 import { usePricing } from '../../context/PricingContext';
 import NumberInput from '../ui/NumberInput';
@@ -39,7 +40,7 @@ export default function POSRegister() {
   const [method, setMethod] = useState('CASH'), [cashAllocation, setCashAllocation] = useState(''), [cardAllocation, setCardAllocation] = useState(''), [upiAllocation, setUpiAllocation] = useState('');
   const [tendered, setTendered] = useState('');
   const [receipt, setReceipt] = useState(null);
-  const filtered = products.filter(p => p.status === 'ACTIVE' && Number(p.sellableQuantity) > 0 && Number(p.sellingPrice) > 0 && (category === 'ALL' || p.departmentId === category || p.categoryId === category || categories.find(c => c.id === p.categoryId)?.parentId === category) && [p.name, p.sku, p.barcode, p.brand].some(v => String(v || '').toLowerCase().includes(search.trim().toLowerCase())));
+  const filtered = products.filter(p => p.status === 'ACTIVE' && Number(p.sellableQuantity) > 0 && Number(p.sellingPrice) > 0 && (category === 'ALL' || p.departmentId === category || p.categoryId === category || categories.find(c => c.id === p.categoryId)?.parentId === category) && matchesDetails(search, productDetailValues(p, categories, { sellingPrice: true }), p.sellableQuantity));
   const list = usePaginatedList(filtered, { resetKey: JSON.stringify([search, category]), sortOptions: DIRECTORY_SORTS.filter(s => s.value !== 'count') });
   const total = cart.reduce((sum, line) => sum + Math.max(0, Math.round(paise(line.price) * Math.round(Number(line.quantity) * 1000) / 1000)), 0);
   const splitKeys = method === 'CASH_CARD' ? ['cash','card'] : method === 'CASH_UPI' ? ['cash','upi'] : method === 'CARD_UPI' ? ['card','upi'] : method === 'CASH_CARD_UPI' ? ['cash','upi','card'] : [];
@@ -131,7 +132,7 @@ export default function POSRegister() {
               const value = key === 'cash' ? cashAllocation : key === 'card' ? cardAllocation : upiAllocation;
               return total > 0 ? <label className="block text-xs" key={key}>{key === 'cash' ? 'Cash portion (₹)' : key === 'card' ? 'Card portion (₹)' : 'UPI portion (₹)'}<NumberInput required min="0" max={total / 100} step="0.01" readOnly={key === balanceKey} value={value} onChange={e => updateAllocation(key, e.target.value)} /></label> : null;
             })}
-            <div className="flex flex-wrap gap-2"><Button type="submit" disabled={!can('selling_price_view') || !cart.length || !session || cash < 0 || electronic < 0 || (splitKeys.length && splitTotal !== total) || hasStockIssue || task.locked}>Complete sale</Button>{can('pos_void') && <Button variant="secondary" disabled={!cart.length || task.locked} onClick={reset}>Clear current bill</Button>}</div>
+            <div className="page-form-actions flex-wrap gap-2"><Button type="submit" disabled={!can('selling_price_view') || !cart.length || !session || cash < 0 || electronic < 0 || (splitKeys.length && splitTotal !== total) || hasStockIssue || task.locked}>Complete sale</Button>{can('pos_void') && <Button variant="secondary" disabled={!cart.length || task.locked} onClick={reset}>Clear current bill</Button>}</div>
           </fieldset>
         </Form>
         <div className="border-t pt-3 space-y-2"><Input aria-label="Held bill name" placeholder="Held bill name (optional)" maxLength={80} disabled={task.locked} value={holdLabel} onChange={e => setHoldLabel(e.target.value)} /><Button variant="secondary" disabled={!cart.length || task.locked} onClick={() => task.run('holdCart', { lines: lines(), customer, label: holdLabel, holdId: hold?.id || crypto.randomUUID(), holdRevision: hold?.revision || '' }, reset)}>Hold bill</Button></div>
