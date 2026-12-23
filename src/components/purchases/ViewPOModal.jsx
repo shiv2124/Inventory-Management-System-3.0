@@ -259,7 +259,7 @@ export default function ViewPOModal({ isOpen, onClose, po = null }) {
         </div>
 
         {/* Outer Canvas: Centered A4 Sheet Preview */}
-        <div className="flex-1 min-h-0 overflow-y-auto flex justify-center p-4 sm:p-8 bg-slate-200/60" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+        <div className="flex-1 min-h-0 overflow-y-auto flex justify-center p-4 sm:p-8 bg-slate-200/60">
           {/* Authentic A4 Paper Sheet (210mm x 297mm ratio) */}
           <div 
             id="printable-po-voucher"

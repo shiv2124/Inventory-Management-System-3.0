@@ -1,3 +1,4 @@
+import { spinnerMinimum } from './numericInput.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {entityIssue,payloadIssue} from '../../functions/fieldPolicy.js';
@@ -36,4 +37,17 @@ test('form gate returns before I/O for required, numeric, pattern and length err
  for(const input of cases){const container={querySelectorAll:()=>[input]};if(!formIssue(container))calls++;assert.ok(formIssue(container));}
  assert.equal(calls,0);
  assert.equal(formIssue({querySelectorAll:()=>[field({value:'Valid'})]}),null);
+});
+
+test('whole-unit spinners preserve typed precision and original validation limits', () => {
+  assert.equal(spinnerMinimum('', '0.01', 2), 1);
+  assert.equal(spinnerMinimum('12.50', '0.01', 2), 0.5);
+  assert.equal(spinnerMinimum('1.125', '0.001', 3), 0.125);
+  const check = (value, precision) => formIssue({querySelectorAll: () => [{
+    value, dataset: {min: '0.01', precision}, type: 'number', step: '1', min: '1',
+    max: '100', getAttribute: () => 'Value'
+  }]});
+  assert.equal(check('0.50', '2'), null);
+  assert.match(check('0', '2').message, /0.01/);
+  assert.match(check('1.5', '0').message, /whole number/);
 });

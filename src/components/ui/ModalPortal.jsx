@@ -59,16 +59,24 @@ export default function ModalPortal({ children, onClose, suppressRestoreFocusRin
           opener.addEventListener('blur', clearPointerFocus);
           opener.addEventListener('keydown', clearPointerFocus);
         }
+        if (document.activeElement !== document.body && document.activeElement !== opener) return;
         opener.focus({ preventScroll: true });
       });
     };
   }, [depth,titleId,suppressRestoreFocusRing]);
 
-  const layer = <div ref={layerRef} data-modal-layer="" className="modal-layer" onClickCapture={event => {
+  const backdrop = useRef(null);
+  const layer = <div ref={layerRef} data-modal-layer="" className="modal-layer" onPointerDownCapture={event => {
+    if (event.target.closest('[data-modal-layer]') !== layerRef.current) return;
+    backdrop.current = event.button === 0 && event.target.matches('.fixed.inset-0') ? event.target : null;
+  }} onPointerCancelCapture={() => { backdrop.current = null; }} onClickCapture={event => {
     // A nested portal is a different layer, even though React bubbles its events here.
     if (event.target.closest('[data-modal-layer]') !== layerRef.current) return;
     if (event.target.matches('.fixed.inset-0') && onClose) {
       event.stopPropagation();
+      const startedHere = backdrop.current === event.target;
+      backdrop.current = null;
+      if (!startedHere) return;
       if(layerRef.current.querySelector('[aria-busy="true"]'))return;
       onClose();
     }

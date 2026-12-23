@@ -1,3 +1,4 @@
+import { storeCalendarDate } from '../../utils/purchaseDeliveryDate';
 import { useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
@@ -13,6 +14,10 @@ export default function GRNDetailsModal({ receipt, onClose }) {
     <section ref={ref} role="dialog" aria-modal="true" aria-label={`Goods receipt ${receipt.grnNumber}`} className="grn-details-modal bg-white rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
       <header className="px-6 py-4 border-b flex justify-between gap-3"><div><h3 className="font-bold">{receipt.grnNumber}</h3><p className="text-xs text-slate-500 mt-1">{receipt.supplierName} · {receipt.poNumber} · Invoice {receipt.invoiceNumber}</p></div><ModalCloseButton onClick={onClose} /></header>
       <div className="p-6 overflow-y-auto space-y-4 text-xs">
+        <div className="flex flex-wrap gap-x-6 gap-y-2">
+          {!receipt.poNumber?.startsWith('SPOT-') && <span>Invoice date <strong>{receipt.invoiceDate || '—'}</strong></span>}
+          <span>Received on <strong>{storeCalendarDate(receipt.createdAt) || '—'}</strong></span>
+        </div>
         <p>Accepted {receipt.totalAcceptedQty} · Damaged {receipt.totalDamagedQty} · Recorded by {receipt.receivedBy}</p>
         <TableScroll><Table><thead><tr><th>Product / SKU</th><th>Accepted</th><th>Damaged</th><th>Accepted batch qty</th><th>Expiry date</th><th>Batch</th>{can('mrp_view')&&<th>Printed MRP</th>}</tr></thead>
           <tbody>{(receipt.receivedItems || []).flatMap((item, index) => {

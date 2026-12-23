@@ -39,7 +39,8 @@ export default function PODetailsModal({
   const costVisible = can('products_view_cost');
   const modalRef = useRef(null);
   const titleId = useId();
-  useModalFocusTrap(Boolean(po), onClose, modalRef);
+  const approveRef = useRef(null);
+  useModalFocusTrap(Boolean(po), onClose, modalRef, approveRef);
   if (!po) return null;
 
   const items = Array.isArray(po.items) ? po.items : [];
@@ -181,7 +182,7 @@ export default function PODetailsModal({
                 onClick={() => {
                   onApproveClick?.(po);
                 }}
-                variant="success"
+                ref={approveRef} variant="success"
               ><Icon name="check" /> Approve PO</Button>
             )}
             {costVisible && onPrintVoucher && <Button

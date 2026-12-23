@@ -102,6 +102,7 @@ export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onS
         return;
       } else {
         setError(res.message || 'Failed to save brand.');
+        requestAnimationFrame(() => nameRef.current?.focus());
         setIsSubmitting(false);
       }
     } catch (err) {
@@ -114,7 +115,7 @@ export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onS
     <>
     <ModalPortal onClose={onClose}>
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-      <div ref={modalRef} className="bg-white rounded-2xl max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto w-full p-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+      <div ref={modalRef} className="bg-white rounded-2xl max-w-md max-h-[calc(100dvh-2rem)] overflow-hidden flex flex-col w-full px-6 pt-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
 
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-100">
@@ -144,7 +145,7 @@ export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onS
         )}
 
         {/* Form */}
-        <Form onSubmit={handleSubmit} className="mt-4 space-y-4">
+        <Form onSubmit={handleSubmit} className="modal-entry-form -mx-6 pt-4 space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Brand Name <span className="text-rose-500">*</span>
@@ -214,7 +215,6 @@ export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onS
     <AddCategoryModal
       isOpen={categoryDraft !== null}
       initialName={categoryDraft || ''}
-      submitNameOnEnter
       onClose={() => { setReturnToCategories(true); setCategoryDraft(null); }}
       onSuccess={category => {
         if (category?.id) setCategoryIds(previous => [...new Set([...previous, category.id])].slice(0, 3));

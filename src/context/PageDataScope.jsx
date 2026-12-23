@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 
 // Collections needed by each screen. Navigation badges have separate pending queries.
 const screens = {
-  '/': ['products', 'categories', 'orders', 'requisitions', 'movements', 'stock'],
+  '/': ['products', 'categories', 'orders', 'requisitions', 'stock'],
   '/items/products': ['products', 'categories', 'brands', 'productCosts', 'stock'],
   '/items/products/pricing': ['products', 'categories', 'productCosts', 'orders', 'receipts', 'stock', 'pricing'],
   '/items/pricing': ['products', 'categories', 'productCosts', 'orders', 'receipts', 'stock', 'pricing'],

@@ -38,12 +38,15 @@ const receive=(operationId='delivery1',quantity=20,damaged=0,groups=[{quantity,m
 test('spot purchases validate costs and expiry, merge matching batches and remain idempotent', async () => {
   const db=fixture();
   db.put('suppliers/supplier',{name:'Supplier',status:'ACTIVE',productIds:['water']});
-  const input={action:'spotPurchase',operationId:'spot1',supplierId:'supplier',invoiceNumber:'BILL-1',invoiceDate:'2026-12-09',
+  const input={action:'spotPurchase',operationId:'spot1',supplierId:'supplier',invoiceNumber:'BILL-1',invoiceDate:'2099-12-09',
     items:[{productId:'water',quantity:10,unitCost:40,expiryGroups:[{quantity:10,mrp:50,expiryDate:'2030-06-01'}]}]};
   await assert.rejects(handleInventoryAction(db,'receiver',input),/spot_purchase/);
   await assert.rejects(handleInventoryAction(db,'owner',{...input,items:[{...input.items[0],unitCost:50}]}),/greater than/);
   await assert.rejects(handleInventoryAction(db,'owner',{...input,items:[{...input.items[0],expiryGroups:[{quantity:10,mrp:50,expiryDate:''}]}]}),/expiry date/);
+  await assert.rejects(handleInventoryAction(db,'owner',{...input,items:[{...input.items[0],unitCost:15}]}),/Maximum allowed printed MRP/);
   const first=await handleInventoryAction(db,'owner',input);
+  const spot = db.read('goods_receipts/owner_spot1');
+  assert.equal(spot.invoiceDate, new Date(spot.createdAt).toLocaleDateString('en-CA', {timeZone:'Asia/Kolkata'}));
   await handleInventoryAction(db,'owner',input);
   await handleInventoryAction(db,'owner',{...input,operationId:'spot2'});
   assert.equal(db.read('products/water').stockQuantity,20);
@@ -216,7 +219,8 @@ test('checkout allocates across two batches at one approved price; refund restor
   db.put('purchase_orders/po1',{...db.read('purchase_orders/po1'),items:[{productId:'water',orderQty:500,receivedQty:0,unitCost:10}]});
   await handleInventoryAction(db,'receiver',receive('old',5,0,[{quantity:5,mrp:20,mrpConfirmed:true,expiryDate:'2030-01-01'}]));
   db.put('purchase_orders/po1',{...db.read('purchase_orders/po1'),items:[{...db.read('purchase_orders/po1').items[0],unitCost:12}]});
-  await handleInventoryAction(db,'receiver',receive('new',10,0,[{quantity:10,mrp:25,mrpConfirmed:true,expiryDate:'2030-06-01'}]));
+  await assert.rejects(handleInventoryAction(db,'receiver',receive('over',10,0,[{quantity:10,mrp:36.01,mrpConfirmed:true,expiryDate:'2030-06-01'}])), /Maximum allowed printed MRP/);
+  await handleInventoryAction(db,'receiver',receive('new',10,0,[{quantity:10,mrp:36,expiryDate:'2030-06-01'}]));
   await handleSalesAction(db,'owner',{action:'openRegister',operationId:'open',openingPaise:50000,registerName:'Counter'});
   const result=await handleSalesAction(db,'owner',{action:'checkout',operationId:'sale',lines:[{productId:'water',quantity:7,expectedPricePaise:1500,unitPricePaise:1500,discountPaise:0}],payment:{cashPaise:10500,cashTenderedPaise:11000}});
   assert.equal(result.sale.totalPaise,10500);assert.deepEqual(result.sale.lines[0].batchAllocations.map(a=>a.quantity),[5,2]);assert.equal(db.read('products/water').stockQuantity,8);
@@ -235,3 +239,14 @@ test('PO creation rejects missing or zero purchase costs before writing an order
  }
 });
 
+
+test('GRN invoice date follows PO creation in store time, independently of receipt timestamp', async () => {
+  const db = fixture();
+  db.put('purchase_orders/po1', {...db.read('purchase_orders/po1'), createdAt:'2025-07-01T21:00:00Z'});
+  const request = receive('dates');
+  delete request.invoiceDate;
+  await handleInventoryAction(db, 'receiver', request);
+  const receipt = db.read('goods_receipts/receiver_dates');
+  assert.equal(receipt.invoiceDate, '2025-07-02');
+  assert.ok(Number.isFinite(Date.parse(receipt.createdAt)));
+});

@@ -21,10 +21,10 @@ import { filterSelectOptions } from '../../utils/filterSelectOptions';
 const CustomSelect = forwardRef(function CustomSelect(
   {
     options = [],
+    renderOption,
     value,
     multiple = false,
     selectionLabel,
-    advanceOnSelect = false,
     onTabNext,
     onChange,
     onSelectAndNext,
@@ -150,7 +150,7 @@ const CustomSelect = forwardRef(function CustomSelect(
   // Scroll only the options list when navigating, keeping its trigger visible.
   useEffect(() => {
     if (!isOpen || !listRef.current) return;
-    const item = listRef.current.children[highlightedIndex];
+    const item = listRef.current.querySelectorAll('[role=option], .dropdown-create')[highlightedIndex];
     if (item) {
       const list = listRef.current;
       const itemTop = item.offsetTop;
@@ -162,7 +162,7 @@ const CustomSelect = forwardRef(function CustomSelect(
     }
   }, [isOpen, highlightedIndex]);
 
-  function selectByIndex(idx, keyboard = false) {
+  function selectByIndex(idx) {
     if (hasCreateOption && idx === visibleOptions.length) {
       const createValue = query.trim();
       setIsOpen(false);
@@ -173,19 +173,7 @@ const CustomSelect = forwardRef(function CustomSelect(
     const chosen = visibleOptions[idx];
     if (!chosen || chosen.disabled) return;
     if (multiple) {
-      onChange?.(selectedValues.includes(chosen.value) ? selectedValues.filter(item => item !== chosen.value) : [...selectedValues, chosen.value]);
-      if (keyboard && onSelectAndNext) {
-        setIsOpen(false);
-        setQuery('');
-        window.setTimeout(() => onSelectAndNext(chosen.value), 0);
-        return;
-      }
-      if (advanceOnSelect) {
-        for (let step = 1; step <= visibleOptions.length; step++) {
-          const next = (idx + step) % visibleOptions.length;
-          if (!visibleOptions[next].disabled) { setHighlightedIndex(next); break; }
-        }
-      }
+      onChange?.(selectedValues.includes(chosen.value) ? selectedValues.filter(item => item !== chosen.value) : [...selectedValues, chosen.value], chosen.value);
       return;
     }
     onChange?.(chosen.value);
@@ -206,7 +194,14 @@ const CustomSelect = forwardRef(function CustomSelect(
 
   function handleKeyDown(e) {
     if (disabled) return;
-    if (e.isComposing) return;
+    if (e.nativeEvent?.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (multiple && e.key === 'Enter' && e.shiftKey) {
+      e.preventDefault();
+      setIsOpen(false);
+      setQuery('');
+      onSelectAndNext?.();
+      return;
+    }
     if (typeahead && !searchable && e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault(); setQuery(previous => (isOpen ? previous : '') + e.key); setHighlightedIndex(0); setIsOpen(true); return;
     }
@@ -258,7 +253,7 @@ const CustomSelect = forwardRef(function CustomSelect(
         setHighlightedIndex(currentIdx >= 0 ? currentIdx : Math.max(0, options.findIndex(opt => !opt.disabled)));
         setIsOpen(true);
       } else {
-        selectByIndex(highlightedIndex, true);
+        selectByIndex(highlightedIndex);
       }
       return;
     }
@@ -289,7 +284,7 @@ const CustomSelect = forwardRef(function CustomSelect(
       onMouseDown={event => { event.preventDefault(); event.stopPropagation(); }} onMouseEnter={() => setHighlightedIndex(idx)}
       onClick={event => { event.stopPropagation(); selectByIndex(idx); }}
       className={`dropdown-option ${idx === highlightedIndex ? 'dropdown-option-highlighted' : isSelected(opt) ? 'dropdown-option-selected' : ''}`}>
-      <span className="truncate">{opt.label}</span>{isSelected(opt) && <span aria-hidden="true"><Icon name="check" /></span>}
+      {renderOption ? renderOption(opt) : <span className="truncate">{opt.label}</span>}{isSelected(opt) && <span aria-hidden="true"><Icon name="check" /></span>}
     </button>)}
     {hasCreateOption && <button type="button" tabIndex={-1} onMouseEnter={() => setHighlightedIndex(visibleOptions.length)}
       onMouseDown={event => { event.preventDefault(); event.stopPropagation(); }} onClick={event => { event.stopPropagation(); selectByIndex(visibleOptions.length); }}
@@ -299,7 +294,7 @@ const CustomSelect = forwardRef(function CustomSelect(
     <div ref={containerRef} onBlur={handleBlur} className={`relative ${className}`}>
       {searchable ? <div className={`dropdown-trigger searchable-dropdown ${isOpen ? 'dropdown-open' : ''} ${disabled ? 'opacity-50' : ''} ${triggerClassName}`}>
         <input maxLength={80}
-          ref={buttonRef} id={triggerId} autoFocus={autoFocus} type="text" role="combobox" aria-label={ariaLabel || placeholder} aria-required={required}
+          ref={buttonRef} id={triggerId} autoFocus={autoFocus} type="text" role="combobox" aria-label={ariaLabel || placeholder} aria-required={required} data-empty={!selectedOption || selectedOption.value === '' ? true : undefined}
           aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={isOpen}
           aria-controls={isOpen ? listId : undefined}
           aria-activedescendant={isOpen && visibleOptions[highlightedIndex] ? `${listId}-option-${highlightedIndex}` : undefined}
@@ -322,7 +317,7 @@ const CustomSelect = forwardRef(function CustomSelect(
         ref={buttonRef}
         id={triggerId}
         aria-label={ariaLabel}
-        aria-required={required}
+        aria-required={required} data-empty={!selectedOption || selectedOption.value === '' ? true : undefined}
         onFocus={onFocus}
         type="button"
         autoFocus={autoFocus}

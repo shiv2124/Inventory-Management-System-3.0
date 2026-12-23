@@ -196,3 +196,40 @@
   background: var(--primary-soft-color);
   color: #a9c3ff;
 }
+
+/* Persistent selections stay distinct from the brighter keyboard/hover highlight. */
+:root[data-theme="dark"] {
+  --selection-surface: #214570;
+  --selection-text: #f0f7ff;
+  --selection-detail: #c9e1fa;
+  --selection-accent: #90caff;
+}
+
+:root[data-theme="dark"] :is(
+  .dropdown-option-selected:not(:hover):not(.dropdown-option-highlighted),
+  label.border:has(> input[type="checkbox"]:checked:enabled),
+  .filter-tab-active,
+  .stock-availability-filter[aria-pressed="true"],
+  .pricing-worklist-stat[aria-pressed="true"],
+  .card[aria-pressed="true"]
+) {
+  background-color: var(--selection-surface);
+  color: var(--selection-text);
+  border-color: var(--selection-accent);
+}
+
+:root[data-theme="dark"] .dropdown-option-selected:not(:hover) > [aria-hidden="true"] {
+  color: var(--selection-accent);
+}
+
+:root[data-theme="dark"] .dropdown-option-selected:not(:hover) strong + span,
+:root[data-theme="dark"] label.border:has(> input[type="checkbox"]:checked:enabled) .text-slate-400,
+:root[data-theme="dark"] .card[aria-pressed="true"] :is(.text-slate-400, .text-slate-500),
+:root[data-theme="dark"] .pricing-worklist-stat[aria-pressed="true"] > span {
+  color: var(--selection-detail);
+}
+
+:root[data-theme="dark"] .spot-purchase-header {
+  background-color: var(--raised-color);
+  border-color: var(--border-color);
+}

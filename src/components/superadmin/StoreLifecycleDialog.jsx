@@ -8,6 +8,7 @@ import DeleteDialog from '../ui/DeleteDialog';
 
 export default function StoreLifecycleDialog({ store, action, onClose, onSuccess }) {
   const ref = useRef(null);
+  const actionRef = useRef(null);
   const confirmationRef = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -15,7 +16,7 @@ export default function StoreLifecycleDialog({ store, action, onClose, onSuccess
   const deleting = action === 'delete';
   const storeName = store.name || store.id;
   const label = deleting ? 'Delete' : action === 'activate' ? 'Activate' : 'Deactivate';
-  useModalFocusTrap(!deleting, () => { if (!busy) onClose(); }, ref);
+  useModalFocusTrap(!deleting, () => { if (!busy) onClose(); }, ref, actionRef);
 
   async function submit(event) {
     event?.preventDefault();
@@ -41,7 +42,7 @@ export default function StoreLifecycleDialog({ store, action, onClose, onSuccess
 
   if (deleting) return <DeleteDialog title="Delete Store?" subtitle="Permanent store and account removal"
     onClose={onClose} onConfirm={() => submit()} busy={busy} error={error} confirmLabel="Yes, Delete Store"
-    canConfirm={confirmation.trim() === storeName} onInvalidConfirm={() => confirmationRef.current?.focus()}>
+    initialFocusRef={confirmationRef} canConfirm={confirmation.trim() === storeName} onInvalidConfirm={() => confirmationRef.current?.focus()}>
     <p>Permanently delete <strong>{storeName}</strong>, its store data and all associated Firebase Authentication accounts? This cannot be undone.</p>
     <label>Type the store name to confirm
       <Input ref={confirmationRef} value={confirmation} onChange={event => setConfirmation(event.target.value)} autoComplete="off" />
@@ -57,7 +58,7 @@ export default function StoreLifecycleDialog({ store, action, onClose, onSuccess
             <>Activate <strong>{storeName}</strong>? Users suspended with the store will regain access. Individually deactivated users will remain deactivated.</>}</p>
           {error && <p role="alert" className="field-error">{error}</p>}
           <footer><button type="button" className="button-secondary" disabled={busy} onClick={onClose}>Cancel</button>
-            <button type="submit" className="button-primary" disabled={busy}>{busy ? 'Please wait…' : `${label} store`}</button></footer>
+            <button ref={actionRef} type="submit" className="button-primary" disabled={busy}>{busy ? 'Please wait…' : `${label} store`}</button></footer>
         </form>
       </section>
     </div>

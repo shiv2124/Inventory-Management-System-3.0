@@ -90,7 +90,12 @@ export default function PRDetailsModal({ prId, onClose, onPrepare, onViewOrders,
           <TableScroll><Table className={'pr-review-table' + (reviewing ? '' : ' pr-review-readonly')}>
             <colgroup><col /><col className="pr-requested-col" /><col className="pr-approved-col" /><col className="pr-decision-col" /></colgroup>
             <thead><tr><th>Product</th><th>Requested</th><th>Approved</th><th>{reviewing ? 'Decision' : 'Review'}</th></tr></thead>
-            <tbody>{progress.lines.map(line => {
+            <tbody>{progress.lines.map((line, index) => {
+              function focusNextDecision() {
+                const next = progress.lines[index + 1];
+                const target = next ? fieldRefs.current[next.productId + '-decision'] : ref.current?.querySelector('button[type=submit]');
+                target?.focus();
+              }
               const product = products.find(p => p.id === line.productId);
               const unit = product?.unit || 'units';
               const review = reviewing ? reviews[line.productId] : pr.lineReviews?.[line.productId];
@@ -101,9 +106,17 @@ export default function PRDetailsModal({ prId, onClose, onPrepare, onViewOrders,
 
                 </td>
                 <td><span className="font-medium">{line.requested}</span><span className="text-xs text-slate-400 ml-1">{unit}</span></td>
-                <td>{reviewing ? review?.decision === 'REJECT' ? <span className="text-slate-400">0</span> : <NumberInput ref={node => { fieldRefs.current[`${line.productId}-approvedQty`] = node; }} error={fieldError(line.productId, 'approvedQty')} aria-label={'Approved quantity for ' + line.productName} disabled={busy || review?.decision !== 'APPROVE'} min="1" value={review?.decision === 'APPROVE' ? review.approvedQty : ''} onChange={e => change(line.productId, { approvedQty: e.target.value })} style={{ width: '5rem' }} /> : isApprovedPR(pr) || pr.lineReviews ? line.approved : '—'}</td>
+                <td>{reviewing ? review?.decision === 'REJECT' ? <span className="text-slate-400">0</span> : <NumberInput onKeyDown={event => {
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      focusNextDecision();
+                    }
+                  }} ref={node => { fieldRefs.current[`${line.productId}-approvedQty`] = node; }} error={fieldError(line.productId, 'approvedQty')} aria-label={'Approved quantity for ' + line.productName} disabled={busy || review?.decision !== 'APPROVE'} min="1" value={review?.decision === 'APPROVE' ? review.approvedQty : ''} onChange={e => change(line.productId, { approvedQty: e.target.value })} style={{ width: '5rem' }} /> : isApprovedPR(pr) || pr.lineReviews ? line.approved : '—'}</td>
                 <td>{reviewing ? <>
-                  <Select ref={node => { fieldRefs.current[`${line.productId}-decision`] = node; if (line.productId === pr.items[0]?.productId) firstDecisionRef.current = node; }} aria-label={'Decision for ' + line.productName} disabled={busy} value={review?.decision || ''} onChange={e => change(line.productId, { decision: e.target.value, approvedQty: e.target.value === 'APPROVE' ? line.requested : 0 })}>
+                  <Select onSelectAndNext={decision => {
+                    if (decision === 'APPROVE') fieldRefs.current[line.productId + '-approvedQty']?.focus();
+                    if (decision === 'REJECT') focusNextDecision();
+                  }} ref={node => { fieldRefs.current[`${line.productId}-decision`] = node; if (line.productId === pr.items[0]?.productId) firstDecisionRef.current = node; }} aria-label={'Decision for ' + line.productName} disabled={busy} value={review?.decision || ''} onChange={e => change(line.productId, { decision: e.target.value, approvedQty: e.target.value === 'APPROVE' ? line.requested : 0 })}>
                     <option value="">Select</option><option value="APPROVE">Approve</option><option value="REJECT">Reject</option>
                   </Select>
                   {fieldError(line.productId, 'decision') && <p className="field-error">{fieldError(line.productId, 'decision')}</p>}

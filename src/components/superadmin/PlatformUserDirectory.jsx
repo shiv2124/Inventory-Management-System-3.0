@@ -11,10 +11,10 @@ import Pagination, { SortSelect } from '../ui/Pagination';
 import ReadOnlyStaffTable from '../staff/ReadOnlyStaffTable';
 import UserDetailsModal from '../staff/UserDetailsModal';
 
-export default function PlatformUserDirectory({ users, stores, loading, error, initialStore = 'ALL' }) {
+export default function PlatformUserDirectory({ users, stores, loading, error, initialStore = 'ALL', initialStatus = 'ALL' }) {
   const [search, setSearch] = useState('');
   const [store, setStore] = useState(initialStore);
-  const [status, setStatus] = useState('ALL');
+  const [status, setStatus] = useState(initialStatus);
   const [selectedUser, setSelectedUser] = useState(null);
   const currentSelection = selectedUser && users.find(user => user.id === selectedUser.id && user.storeId === selectedUser.storeId);
   const filtered = useMemo(() => users.filter(user => {

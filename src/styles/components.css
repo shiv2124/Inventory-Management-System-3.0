@@ -3,7 +3,8 @@
   .icon { display: inline-block; width: var(--icon-size, 1.15em); height: var(--icon-size, 1.15em); vertical-align: -0.15em; flex-shrink: 0; stroke-width: var(--icon-stroke-width, 1.8); }
   .number-input { font-variant-numeric: tabular-nums; }
   .field-error { @apply mt-1 text-[11px] font-medium text-rose-600; }
-  .number-input[aria-invalid="true"] { @apply border-rose-500 bg-rose-50 text-rose-700 focus:border-rose-500 focus:ring-rose-500/20; }
+  .date-picker-native.date-no-past[aria-invalid="true"],
+  .number-input[aria-invalid="true"]:not(.receipt-entry *) { @apply border-rose-500 bg-rose-50 text-rose-700 focus:border-rose-500 focus:ring-rose-500/20; }
   .number-input::-webkit-inner-spin-button { opacity: 1; cursor: pointer; }
   .modal-layer { display: contents; }
   .modal-layer .fixed.inset-0 { overflow: hidden; overscroll-behavior: none; }
@@ -184,13 +185,20 @@
 }
 
 /* Keep modal form actions visible while their content scrolls. */
+.modal-layer .modal-entry-form {
+  min-height: 0;
+  overflow-y: auto;
+  padding-inline: 1.5rem;
+  padding-bottom: 0;
+  scroll-padding-bottom: 5rem;
+}
 .modal-layer .sticky-form-actions {
   position: sticky;
   bottom: 0;
   z-index: 2;
   background: var(--surface-color, #fff);
-  padding-top: 12px;
-  padding-bottom: 8px;
+  margin-inline: -1.5rem;
+  padding: 1rem 1.5rem;
   box-shadow: 0 -6px 10px -10px rgb(15 23 42 / .3);
 }
 

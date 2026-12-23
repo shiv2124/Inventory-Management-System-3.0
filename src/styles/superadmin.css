@@ -848,10 +848,19 @@ button.sa-metric-card {
 .store-action-dialog h2 { font-size: 18px; font-weight: 700; }
 .store-action-dialog form { display: grid; gap: 14px; margin-top: 14px; font-size: var(--body-font-size); }
 .store-action-dialog label { display: grid; gap: 6px; }
-.store-action-dialog footer { justify-content: flex-end; }
+.store-action-dialog { max-height: 90dvh; overflow-y: auto; padding-bottom: 0; }
+.store-action-dialog footer {
+  justify-content: flex-end;
+  position: sticky;
+  bottom: 0;
+  margin-inline: -22px;
+  padding: 14px 22px;
+  background: var(--surface-color);
+  border-top: 1px solid var(--border-color);
+}
 
 .sa-page-onboarding .sa-submit {
   position: sticky;
-  bottom: 8px;
+  bottom: 0;
   z-index: 2;
 }

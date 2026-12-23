@@ -223,11 +223,6 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
     return () => stops.forEach(stop => stop());
   }, [stores]);
 
-  const activeUsers = useMemo(() => memberships.filter(member => member.isActive === true && member.storeId && (users[member.uid]?.isActive ?? users[member.uid]?.['isActive '] ?? true) === true && (users[member.uid]?.status || 'ACTIVE') === 'ACTIVE'), [memberships, users]);
-  const counts = useMemo(() => activeUsers.reduce((result, member) => {
-    result[member.storeId] = (result[member.storeId] || 0) + 1;
-    return result;
-  }, {}), [activeUsers]);
   const activeStores = stores.filter(store => (store.status || 'ACTIVE') === 'ACTIVE').length;
   const pausedStores = stores.length - activeStores;
 
@@ -259,6 +254,18 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
       roleName: roleLabel(member), roleDetails: roleDetails[JSON.stringify([member.storeId, member.roleId])], storeName: storeNames[member.storeId] || 'Store unavailable',
       isActive, status: profile.status || member.status, createdAt: profile.createdAt || profile['createdAt '] };
   });
+  const counts = {};
+  let activeUserCount = 0;
+  let inactiveUserCount = 0;
+  for (const user of directoryUsers) {
+    if (user.status === 'PENDING_APPROVAL') continue;
+    if (user.isActive) {
+      activeUserCount++;
+      counts[user.storeId] = (counts[user.storeId] || 0) + 1;
+    } else {
+      inactiveUserCount++;
+    }
+  }
   const selectedUsers = directoryUsers.filter(user => user.storeId === selectedStoreId);
   const filteredStores = useMemo(() => stores.filter(store => {
     const account = accounts[store.id] || {};
@@ -305,12 +312,12 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
       storeName: validateOnboardingField('storeName', storeName),
       businessType: validateOnboardingField('businessType', businessType),
       storeMargin: validateOnboardingField('storeMargin', storeMargin),
+      notes: validateOnboardingField('notes', notes),
       adminName: validateOnboardingField('adminName', adminName),
       adminEmail: validateOnboardingField('adminEmail', adminEmail),
       adminPhone: validateOnboardingField('adminPhone', phoneDigits),
       temporaryPassword: validateOnboardingField('temporaryPassword', temporaryPassword),
       confirmPassword: validateOnboardingField('confirmPassword', confirmPassword),
-      notes: validateOnboardingField('notes', notes),
     };
     setFieldErrors(errors);
     const firstInvalid = Object.keys(errors).find(field => errors[field]);
@@ -328,7 +335,6 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
     const next = order[order.indexOf(field) + 1];
     if (next) {
       focusOnboardingField(next);
-      if (next === 'countryCode') requestAnimationFrame(() => onboardingRefs.current.countryCode?.click());
     }
   }
 
@@ -433,12 +439,11 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
           {route === 'accounts' && notice && <SuccessNotice ref={noticeRef} className="mb-4" onDismiss={() => setNotice('')}>{notice}</SuccessNotice>}
 
           {route === 'overview' && <PlatformOverview stores={stores} counts={counts} activeStores={activeStores} pausedStores={pausedStores}
-            activeUserCount={activeUsers.length} formatDate={formatDate} initials={initials}
-            onStores={() => { setStoreFilter('ALL'); navigate('/platform/accounts'); }}
-            onActiveStores={() => { setStoreFilter('ACTIVE'); navigate('/platform/accounts'); }}
-            onUsers={() => navigate('/platform/users')}
+            activeUserCount={activeUserCount} inactiveUserCount={inactiveUserCount} formatDate={formatDate} initials={initials}
+            onStores={status => { setQueryText(''); setStoreFilter(status); navigate('/platform/accounts'); }}
+            onUsers={status => navigate('/platform/users', { state: { status } })}
             onOpen={(id, pointer) => { pointerOpenedStore.current = pointer; setSelectedStoreId(id); }} />}
-          {route === 'users' && <PlatformUserDirectory users={directoryUsers} stores={stores} loading={!usersLoaded} error={usersError} />}
+          {route === 'users' && <PlatformUserDirectory initialStatus={location.state?.status} users={directoryUsers} stores={stores} loading={!usersLoaded} error={usersError} />}
           {route === 'accounts' && <ListPanel className="sa-accounts-panel">
               {route === 'accounts' && <ListToolbar search={<SearchInput label="Search store accounts" placeholder="Search stores or contacts..." value={queryText} onChange={event => setQueryText(event.target.value)} onClear={() => setQueryText('')} />}><div className="toolbar-controls"><AccountStatusFilter label="Filter accounts by status" value={storeFilter} onChange={setStoreFilter} /><SortSelect list={accountList} /></div></ListToolbar>}
               {accountList.total === 0 ? <div className="sa-empty"><span><Icon name="building" /></span><strong>{stores.length ? 'No matching accounts' : 'No store accounts yet'}</strong><p>{stores.length ? 'Try changing your search or status filter.' : 'Add your first customer account to start tracking store activity.'}</p>{!stores.length && <button type="button" onClick={() => navigate('/platform/onboarding')} className="sa-primary-button"><Icon name="plus" /> Add first store</button>}</div> : (
@@ -473,7 +478,7 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
               <div className="sa-panel-heading"><div><div className="sa-heading-line"><span className="sa-form-icon"><Icon name="user-plus" /></span><h2>Add a store</h2></div><p>Create a customer account and its first Store Admin login.</p></div></div>
               <form onSubmit={handleCreateStore} onKeyDown={handleOnboardingKeyDown} noValidate className="sa-form">
                 <div className="sa-form-section"><span>01</span><div><strong>Business details</strong><small>Customer account information</small></div></div>
-                <label><span>Store or business name <span className="sa-required">*</span></span><Input ref={node => { onboardingRefs.current.storeName = node; }} data-onboard-field="storeName" name="storeName" maxLength={100} value={storeName} onChange={event => updateField('storeName', event.target.value, setStoreName)} placeholder="e.g. Greenfield Market" aria-invalid={!!fieldErrors.storeName} />{fieldErrors.storeName && <small className="sa-field-error" role="alert">{fieldErrors.storeName}</small>}</label>
+                <label><span>Store or business name <span className="sa-required">*</span></span><Input ref={node => { onboardingRefs.current.storeName = node; }} autoFocus data-onboard-field="storeName" name="storeName" maxLength={100} value={storeName} onChange={event => updateField('storeName', event.target.value, setStoreName)} placeholder="e.g. Greenfield Market" aria-invalid={!!fieldErrors.storeName} />{fieldErrors.storeName && <small className="sa-field-error" role="alert">{fieldErrors.storeName}</small>}</label>
                 <label>Business type<Input ref={node => { onboardingRefs.current.businessType = node; }} data-onboard-field="businessType" name="businessType" maxLength={60} value={businessType} onChange={event => updateField('businessType', event.target.value, setBusinessType)} placeholder="Grocery, pharmacy, retail…" aria-invalid={!!fieldErrors.businessType} />{fieldErrors.businessType && <small className="sa-field-error" role="alert">{fieldErrors.businessType}</small>}</label>
                 <label><span>Store minimum margin (%) <span className="sa-required">*</span></span><NumberInput ref={node => { onboardingRefs.current.storeMargin = node; }} data-onboard-field="storeMargin" name="storeMargin" min="0.01" max="99.99" step="0.01" precision={2} value={storeMargin} onChange={event => updateField('storeMargin', event.target.value, setStoreMargin)} placeholder="e.g. 10" error={fieldErrors.storeMargin} hideErrorMessage aria-invalid={!!fieldErrors.storeMargin} />{fieldErrors.storeMargin && <small className="sa-field-error" role="alert">{fieldErrors.storeMargin}</small>}</label>
                 <label className="sa-notes-field">Internal note<Input ref={node => { onboardingRefs.current.notes = node; }} data-onboard-field="notes" as="textarea" name="notes" maxLength={500} rows={3} value={notes} onChange={event => updateField('notes', event.target.value, setNotes)} placeholder="Setup context for your platform team" aria-invalid={!!fieldErrors.notes} />{fieldErrors.notes && <small className="sa-field-error" role="alert">{fieldErrors.notes}</small>}</label>

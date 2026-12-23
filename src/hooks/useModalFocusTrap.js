@@ -1,14 +1,11 @@
 import { useEffect, useRef } from 'react';
 
-const FOCUSABLE_SELECTOR = [
-  'button:not([disabled])', '[href]', 'input:not([disabled]):not([type="hidden"])',
-  'select:not([disabled])', 'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"]):not([disabled])',
-].join(', ');
+import { websiteTabStops } from './useTabBoundary';
+
 function getFocusableElements(container) {
-  if (!container) return [];
-  return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
-    element => element.offsetParent !== null || element === document.activeElement
+  return websiteTabStops(container).filter(field =>
+    field.type !== 'radio' || field.checked || !field.name ||
+    !Array.from(container.querySelectorAll('input[type=radio]:checked')).some(radio => radio.name === field.name)
   );
 }
 
@@ -58,12 +55,13 @@ export function useModalFocusTrap(isOpen, onClose, containerRef, initialFocusRef
       const container = containerRef?.current;
       const field = event.target;
       if (container?.closest('[inert]')) return;
-      if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing || !container?.contains(field) || !field.matches('input, select')) return;
+      if (event.ctrlKey || event.metaKey || event.altKey || event.key !== 'Enter' || event.defaultPrevented || event.isComposing || !container?.contains(field) || !field.matches('input, select')) return;
       const form = field.closest('form');
       if (!form) return;
       event.preventDefault();
       const fields = getFocusableElements(form).filter(element => element.matches('input, select, textarea, button[aria-haspopup="listbox"], button[type="submit"]'));
-      fields[fields.indexOf(field) + 1]?.focus();
+      const next = fields.find(element => field.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING);
+      (next || Array.from(form.elements).find(el => el.type === 'submit' && !el.disabled))?.focus();
     }
     function handleFocus(event) {
       if (containerRef?.current?.contains(event.target)) event.target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });

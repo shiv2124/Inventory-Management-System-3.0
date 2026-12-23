@@ -3,7 +3,7 @@ import { purchaseCostIssue, receiptMrpIssue } from './purchaseCost.js';
 import { may, minimumMargin, stockSummary, stockEligibility, marginPercent } from './pricingPolicy.js';
 import { reviewPRLines, reservePR, prAllocation, isApprovedPR } from './prAllocation.js';
 import { supplierOrderIssue } from './supplierProducts.js';
-import { deliveryDateIssue } from './purchaseDeliveryDate.js';
+import { deliveryDateIssue, storeCalendarDate } from './purchaseDeliveryDate.js';
 const fail = (message, code = 'failed-precondition') => { throw Object.assign(new Error(message), { code }); };
 const identifier = value => { if (typeof value !== 'string' || !/^[\w-]{1,128}$/.test(value)) fail('Invalid record identifier.', 'invalid-argument'); return value; };
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -243,10 +243,10 @@ async function inspectStock(db, actor, productId) {
 async function spotPurchase(db, actor, data) {
   requirePerm(actor, 'spot_purchase');
   const operationId = identifier(data.operationId), supplierId = identifier(data.supplierId);
-  const invoiceNumber = String(data.invoiceNumber || '').trim(), invoiceDate = data.invoiceDate;
+  const invoiceNumber = String(data.invoiceNumber || '').trim();
   const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') &&
     Number.isFinite(Date.parse(value)) && new Date(value+'T00:00:00Z').toISOString().slice(0,10) === value;
-  if (!invoiceNumber || invoiceNumber.length > 40 || !validDate(invoiceDate)) fail('Enter a valid bill number and receipt date.');
+  if (!invoiceNumber || invoiceNumber.length > 40) fail('Enter a valid bill number.');
   if (!Array.isArray(data.items) || !data.items.length || data.items.length > 100) fail('Add valid products.');
   const seen = new Set();
   const lines = data.items.map(item => {
@@ -258,7 +258,7 @@ async function spotPurchase(db, actor, data) {
     if (!Array.isArray(item.expiryGroups) || !item.expiryGroups.length || item.expiryGroups.length > 100) fail('Enter expiry groups.');
     const groups = item.expiryGroups.map(group => {
       const qty = Number(group.quantity), mrpPaise = cents(group.mrp);
-      const mrpIssue = receiptMrpIssue(group.mrp, item.unitCost, group.mrpConfirmed);
+      const mrpIssue = receiptMrpIssue(group.mrp, item.unitCost);
       if (mrpIssue) fail(mrpIssue);
       if (!Number.isSafeInteger(qty) || qty < 1) fail('Enter a positive whole batch quantity.');
       if (!validDate(group.expiryDate) || group.expiryDate < today()) fail('Enter a valid expiry date today or later.');
@@ -277,6 +277,7 @@ async function spotPurchase(db, actor, data) {
     const poCounter = await tx.get(poCounterRef), grnCounter = await tx.get(grnCounterRef);
     const poValue = (poCounter.data()?.value || 0)+1, grnValue = (grnCounter.data()?.value || 0)+1;
     const now = new Date().toISOString(), year = today().slice(0,4);
+    const invoiceDate = storeCalendarDate(now);
     const poId = `spot_${actor.uid}_${operationId}`, poNumber = `SPOT-${year}-${String(poValue).padStart(5,'0')}`;
     const grnNumber = `GRN-${year}-${String(grnValue).padStart(5,'0')}`;
     const prepared = [];
@@ -342,7 +343,6 @@ async function receive(db, actor, data) {
   if (db.redactsPurchaseCosts && !may(actor, 'products_view_cost')) fail('Receiving requires the products_view_cost permission so MRP can be checked against the purchase cost. Ask an administrator to add this permission to your receiving role.', 'permission-denied');
   const operationId = identifier(data.operationId), poId = identifier(data.poId);
   if (!String(data.invoiceNumber || '').trim()) fail('Enter the supplier invoice number.');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(data.invoiceDate || '') || Number.isNaN(Date.parse(data.invoiceDate)) || new Date(data.invoiceDate+'T00:00:00Z').toISOString().slice(0,10)!==data.invoiceDate) fail('Enter a valid invoice date.');
   if (!Array.isArray(data.receivedItems) || !data.receivedItems.length || data.receivedItems.length > 100) fail('Enter delivered products.');
   return transactionFor(db,actor,async tx => {
     const grnRef = db.doc(`goods_receipts/${actor.uid}_${operationId}`), previous = await tx.get(grnRef);
@@ -365,7 +365,7 @@ async function receive(db, actor, data) {
       if (!Array.isArray(input.expiryGroups) || input.expiryGroups.length > accepted) fail('Enter quantity groups for accepted units.');
       const rawGroups = await Promise.all(input.expiryGroups.map(async g => {
         if (!Number.isSafeInteger(Number(g.quantity)) || Number(g.quantity) <= 0) fail('Each expiry group needs a positive whole quantity.');
-        const mrpIssue = receiptMrpIssue(g.mrp, order.unitCost, g.mrpConfirmed);
+        const mrpIssue = receiptMrpIssue(g.mrp, order.unitCost);
         if (mrpIssue) fail(mrpIssue);
         const mrpPaise = g.mrp === '' || g.mrp == null ? 0 : cents(g.mrp), expiryDate = g.expiryDate || '';
         if (expiryDate && (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate) || Number.isNaN(Date.parse(expiryDate)) || new Date(expiryDate+'T00:00:00Z').toISOString().slice(0,10) !== expiryDate)) fail('Enter a valid expiry date.');
@@ -409,7 +409,7 @@ async function receive(db, actor, data) {
     const items = po.items.map(order => { const p=prepared.find(p=>p.productId===order.productId);return p?{...order,receivedQty:(order.receivedQty||0)+p.accepted,damagedQty:(order.damagedQty||0)+p.damaged}:order; });
     tx.update(poRef,{items,totalReceivedQty:items.reduce((s,i)=>s+(i.receivedQty||0),0),status:items.every(i=>i.receivedQty>=i.orderQty)?'COMPLETED':'PARTIALLY_RECEIVED',lastReceivedAt:now,lastInvoiceNumber:data.invoiceNumber});
     tx.set(counterRef,{value:(counter.data()?.value||0)+1,updatedAt:now});
-    tx.create(grnRef,{id:grnRef.id,grnNumber,poId,poNumber:po.poNumber,supplierName:po.supplierName,supplierId:po.supplierId,invoiceNumber:String(data.invoiceNumber).trim(),invoiceDate:data.invoiceDate,notes:String(data.notes||'').slice(0,1000),receivedItems,totalAcceptedQty:prepared.reduce((s,p)=>s+p.accepted,0),totalDamagedQty:prepared.reduce((s,p)=>s+p.damaged,0),status:'VERIFIED',receivedBy:actor.name || 'Receiving Officer',receivedByUid:actor.uid,createdAt:now});
+    tx.create(grnRef,{id:grnRef.id,grnNumber,poId,poNumber:po.poNumber,supplierName:po.supplierName,supplierId:po.supplierId,invoiceNumber:String(data.invoiceNumber).trim(),invoiceDate:storeCalendarDate(po.createdAt),notes:String(data.notes||'').slice(0,1000),receivedItems,totalAcceptedQty:prepared.reduce((s,p)=>s+p.accepted,0),totalDamagedQty:prepared.reduce((s,p)=>s+p.damaged,0),status:'VERIFIED',receivedBy:actor.name || 'Receiving Officer',receivedByUid:actor.uid,createdAt:now});
     return { success:true,grnId:grnRef.id,grnNumber,message:'Delivery recorded. Received stock needs a valid active selling price, MRP and margin before it can be sold.' };
   });
 }

@@ -6,7 +6,7 @@ import ModalCloseButton from '../ui/ModalCloseButton';
 import Button from '../ui/Button';
 import Select from '../ui/Select';
 import ModalPortal from '../ui/ModalPortal';
-import Input from '../ui/Input';
+import CustomSelect from '../common/CustomSelect';
 // src/components/products/AdjustStockModal.jsx
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useData } from '../../context/DataContext';
@@ -21,7 +21,7 @@ export default function AdjustStockModal({ isOpen, onClose, product = null, onSa
   const submitBtnRef = useRef(null);
   const closeTimerRef = useRef(null);
 
-  useModalFocusTrap(isOpen, onClose, modalRef);
+  useModalFocusTrap(isOpen, onClose, modalRef, productSearchRef);
 
   const activeProducts = useMemo(
     () => products.filter(p => p.status !== 'ARCHIVED'),
@@ -29,10 +29,6 @@ export default function AdjustStockModal({ isOpen, onClose, product = null, onSa
   );
 
   const [selectedProductId, setSelectedProductId] = useState('');
-  const [productQuery, setProductQuery] = useState('');
-  const [isProductListOpen, setIsProductListOpen] = useState(false);
-  const [highlightedIdx, setHighlightedIdx] = useState(0);
-
   const [adjustmentType, setAdjustmentType] = useState('ADD'); // 'ADD' or 'DEDUCT'
   const [quantity, setQuantity] = useState('');
   const [reason, setReason] = useState('Restock / Shipment Arrival');
@@ -44,9 +40,6 @@ export default function AdjustStockModal({ isOpen, onClose, product = null, onSa
     if (isOpen) {
       const initialProd = product || activeProducts[0] || null;
       setSelectedProductId(initialProd?.id || '');
-      setProductQuery(initialProd ? initialProd.name : '');
-      setIsProductListOpen(false);
-      setHighlightedIdx(0);
       setAdjustmentType('ADD');
       setQuantity('');
       setReason('Restock / Shipment Arrival');
@@ -62,73 +55,15 @@ export default function AdjustStockModal({ isOpen, onClose, product = null, onSa
     };
   }, [isOpen, product?.id]);
 
-  const filteredProductOptions = useMemo(() => {
-    const q = productQuery.toLowerCase().trim();
-    const selectedMatch = activeProducts.find(p => p.id === selectedProductId);
-    // If query exactly matches currently selected product's name and user just opened list, show all so they can browse/switch
-    if (!q || (selectedMatch && q === selectedMatch.name.toLowerCase())) {
-      return activeProducts;
-    }
-    return activeProducts.filter(
-      p =>
-        p.name?.toLowerCase().includes(q) ||
-        p.barcode?.toLowerCase().includes(q) ||
-        p.sku?.toLowerCase().includes(q)
-    );
-  }, [activeProducts, productQuery, selectedProductId]);
-
   if (!isOpen) return null;
 
-  const targetProduct = product || activeProducts.find(p => p.id === selectedProductId) || null;
+  const targetProduct = activeProducts.find(p => p.id === selectedProductId) || null;
   const unitLabel = targetProduct?.unit || 'pcs';
   const currentQty = Number(targetProduct?.stockQuantity) || 0;
   const fractional = ['kg','gm','g','litre','l','ml'].includes(unitLabel);
   const inputQty = Number(quantity) || 0;
   const delta = adjustmentType === 'ADD' ? inputQty : -inputQty;
   const projectedStock = Math.max(0, currentQty + delta);
-
-  function selectProductOption(prod) {
-    if (!prod) return;
-    setSelectedProductId(prod.id);
-    setProductQuery(prod.name);
-    setIsProductListOpen(false);
-    setError('');
-    setTimeout(() => qtyRef.current?.focus(), 0);
-  }
-
-  function handleProductInputKeyDown(e) {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      if (!isProductListOpen) {
-        setIsProductListOpen(true);
-        setHighlightedIdx(0);
-      } else if (filteredProductOptions.length > 0) {
-        setHighlightedIdx(prev => (prev + 1) % filteredProductOptions.length);
-      }
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (isProductListOpen && filteredProductOptions.length > 0) {
-        setHighlightedIdx(prev => (prev - 1 + filteredProductOptions.length) % filteredProductOptions.length);
-      }
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (!isProductListOpen) {
-        setIsProductListOpen(true);
-        const currentIdx = filteredProductOptions.findIndex(p => p.id === selectedProductId);
-        setHighlightedIdx(currentIdx >= 0 ? currentIdx : 0);
-      } else {
-        const chosen = filteredProductOptions[highlightedIdx] || filteredProductOptions[0];
-        if (chosen) {
-          selectProductOption(chosen);
-        }
-      }
-    } else if (e.key === 'Escape' && isProductListOpen) {
-      e.preventDefault();
-      e.stopPropagation();
-      setIsProductListOpen(false);
-      if (targetProduct) setProductQuery(targetProduct.name);
-    }
-  }
 
   function validateQuantity() {
     if (!targetProduct) {
@@ -194,7 +129,7 @@ export default function AdjustStockModal({ isOpen, onClose, product = null, onSa
       <div
         ref={modalRef}
         aria-busy={isSubmitting}
-        className="bg-white rounded-2xl max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto w-full p-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150"
+        className="bg-white rounded-2xl max-w-md max-h-[calc(100dvh-2rem)] overflow-hidden flex flex-col w-full px-6 pt-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150"
       >
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-100">
@@ -222,95 +157,24 @@ export default function AdjustStockModal({ isOpen, onClose, product = null, onSa
         )}
 
         {/* Form */}
-        <Form noValidate onSubmit={handleSubmit} className="mt-4 space-y-4 text-xs">
-          {/* Searchable Product Combobox (when opened without a pre-selected product) */}
-          {!product && (
-            <div className="relative">
-              <label className="block font-semibold text-slate-700 mb-1">
-                Select Product * <span className="text-[10px] font-normal text-slate-400">(type name, SKU, or barcode)</span>
-              </label>
-              <div className="relative">
-                <span className="absolute left-3 top-2.5 text-xs text-slate-400"><Icon name="search" /></span>
-                <Input maxLength={40}
-                  ref={productSearchRef}
-                  type="text"
-                  autoFocus
-                  disabled={isSubmitting}
-                  placeholder="Search product by name, SKU, barcode..."
-                  value={productQuery}
-                  onFocus={() => {
-                    setIsProductListOpen(true);
-                    const idx = filteredProductOptions.findIndex(p => p.id === selectedProductId);
-                    setHighlightedIdx(idx >= 0 ? idx : 0);
-                  }}
-                  onBlur={() => {
-                    setTimeout(() => setIsProductListOpen(false), 120);
-                  }}
-                  onChange={e => {
-                    setProductQuery(e.target.value);
-                    setIsProductListOpen(true);
-                    setHighlightedIdx(0);
-                    setError('');
-                  }}
-                  onKeyDown={handleProductInputKeyDown}
-                  className="w-full pl-8 pr-8 font-semibold"
-                />
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onMouseDown={e => {
-                    e.preventDefault();
-                    setIsProductListOpen(prev => !prev);
-                    productSearchRef.current?.focus();
-                  }}
-                  className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
-                >
-                  ▾
-                </button>
-              </div>
-
-              {isProductListOpen && (
-                <div className="dropdown-menu absolute left-0 right-0 mt-1 divide-y divide-slate-100">
-                  {filteredProductOptions.length === 0 ? (
-                    <div className="p-3 text-center text-slate-400 text-xs">
-                      No matching products found.
-                    </div>
-                  ) : (
-                    filteredProductOptions.map((p, idx) => {
-                      const isHighlighted = idx === highlightedIdx;
-                      const isSelected = p.id === selectedProductId;
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onMouseDown={e => {
-                            e.preventDefault();
-                            selectProductOption(p);
-                          }}
-                          onMouseEnter={() => setHighlightedIdx(idx)}
-                          className={`dropdown-option ${
-                            isHighlighted ? 'dropdown-option-highlighted' : ''
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <p className={`text-xs truncate ${isSelected || isHighlighted ? 'font-bold' : 'font-medium'}`}>
-                              {p.name}
-                            </p>
-                            <p className="text-[10px] text-slate-400 font-mono truncate">
-                              {p.sku || p.barcode || 'No SKU'}
-                            </p>
-                          </div>
-                          <span className="shrink-0 text-[11px] font-bold text-slate-600">
-                            {Number(p.stockQuantity) || 0} {p.unit || 'pcs'}
-                          </span>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+        <Form noValidate onSubmit={handleSubmit} className="modal-entry-form -mx-6 pt-4 space-y-4 text-xs">
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Select Product *</label>
+            <CustomSelect ref={productSearchRef} searchable menuPlacement="floating"
+              ariaLabel="Select product" placeholder="Search product by name, SKU or barcode..."
+              disabled={isSubmitting} value={selectedProductId}
+              options={activeProducts.map(p => ({
+                value: p.id, label: [p.name, p.sku, p.barcode].filter(Boolean).join(' · '),
+                stock: Number(p.stockQuantity || 0) + ' ' + (p.unit || 'pcs'),
+              }))}
+              renderOption={option => <><span className="truncate">{option.label}</span><strong>{option.stock}</strong></>}
+              onChange={id => {
+                if (id !== selectedProductId) setQuantity('');
+                setSelectedProductId(id);
+                setError('');
+              }}
+              onSelectAndNext={() => qtyRef.current?.focus()} />
+          </div>
 
           {/* Current Stock Banner */}
           {targetProduct && (
@@ -377,7 +241,6 @@ export default function AdjustStockModal({ isOpen, onClose, product = null, onSa
                 setError('');
               }}
               onKeyDown={handleQtyKeyDown}
-              autoFocus={Boolean(product)}
               className="w-full font-bold"
             />
           </div>

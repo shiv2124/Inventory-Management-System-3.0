@@ -30,10 +30,27 @@ export default function Form({onSubmit,children,ref:forwardedRef,...props}){
     observer.observe(form, {subtree:true, childList:true, attributes:true, attributeFilter:['required','aria-required','disabled']});
     return () => observer.disconnect();
   }, []);
-  useLayoutEffect(()=>{const form=local.current;if(!form)return;const notice=[...form.children].find(e=>e.getAttribute('role')==='alert'||e.classList.contains('bg-rose-50')||e.classList.contains('bg-emerald-50'));const text=notice?.textContent||'';if(text&&text!==previousNotice.current){notice.setAttribute('role',notice.classList.contains('bg-emerald-50')?'status':'alert');form.scrollTo({top:0,behavior:'instant'});}previousNotice.current=text;});
+  useLayoutEffect(() => {
+    const form = local.current;
+    const notice = [...form.children].find(element =>
+      element.getAttribute('role') === 'alert' || element.classList.contains('bg-rose-50') ||
+      element.classList.contains('bg-emerald-50')
+    );
+    const text = notice?.textContent || '';
+    if (text && text !== previousNotice.current) {
+      notice.setAttribute('role', notice.classList.contains('bg-emerald-50') ? 'status' : 'alert');
+      const active = document.activeElement;
+      if (form.contains(active) && active.matches('input,textarea,select,[role=combobox],[aria-haspopup=listbox]')) {
+        active.scrollIntoView({ block: 'nearest' });
+      } else {
+        form.scrollTo({ top: 0, behavior: 'instant' });
+      }
+    }
+    previousNotice.current = text;
+  });
   return <form {...props} autoComplete={props.autoComplete ?? 'off'} noValidate aria-busy={pending} ref={node=>{local.current=node;if(typeof forwardedRef==='function')forwardedRef(node);else if(forwardedRef)forwardedRef.current=node;}} onChange={event=>{setError('');props.onChange?.(event);}} onSubmit={async event=>{
     event.preventDefault();if(busy.current)return;const issue=formIssue(local.current);
-    if(issue){setError(issue.message);issue.field.focus({preventScroll:true});local.current.scrollTo({top:0,behavior:'instant'});return;}
+    if(issue){setError(issue.message);issue.field.focus();issue.field.scrollIntoView({block:'center'});return;}
     setError('');busy.current=true;setPending(true);
     try { await onSubmit?.(event); } catch(failure) {setError(failure.message||'Unable to save. Please try again.');local.current?.scrollTo({top:0,behavior:'instant'});}
     finally {busy.current=false;setPending(false);}

@@ -146,22 +146,21 @@ export default function Topbar({ onQuickAction, isSidebarCompact = false, onTogg
               ].filter(Boolean),
             },
             {
+              key: 'purchases',
+              icon: "clipboard",
+              title: 'Purchases',
+              items: [
+                can('suppliers_manage') && { action: 'add_supplier', label: 'Vendor / Supplier' },
+                can('pr_create') && { action: 'new_pr', label: 'Requisition (PR)' },
+                can('po_create') && { action: 'new_po', label: 'Purchase Order (PO)' },
+              ].filter(Boolean),
+            },
+            {
               key: 'sales',
               icon: "cart",
               title: 'Sales',
               items: [
                 can('pos_billing') && { action: 'pos_sale', label: 'Retail POS Bill' },
-              ].filter(Boolean),
-            },
-            {
-              key: 'purchases',
-              icon: "clipboard",
-              title: 'Purchases',
-              items: [
-                can('pr_create') && { action: 'new_pr', label: 'Requisition (PR)' },
-                can('po_create') && { action: 'new_po', label: 'Purchase Order (PO)' },
-                can('grn_create') && { action: 'new_grn', label: 'Goods Inward (GRN)' },
-                can('suppliers_manage') && { action: 'add_supplier', label: 'Vendor / Supplier' },
               ].filter(Boolean),
             },
           ].filter(sec => sec.items.length > 0);

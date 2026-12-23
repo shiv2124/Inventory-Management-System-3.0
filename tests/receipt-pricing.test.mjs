@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { receiptMrpIssue } from '../functions/purchaseCost.js';
 import { stockEligibility } from '../functions/pricingPolicy.js';
 
-test('receipt MRP must exceed cost and unusual values require confirmation', () => {
+test('receipt MRP must exceed cost and cannot exceed three times the cost', () => {
   assert.match(receiptMrpIssue(78, 78), /greater/);
   assert.match(receiptMrpIssue(77, 78), /greater/);
   assert.equal(receiptMrpIssue(95, 78), '');
-  assert.match(receiptMrpIssue(56787, 78), /confirm/);
-  assert.equal(receiptMrpIssue(56787, 78, true), '');
+  assert.equal(receiptMrpIssue(234, 78), '');
+  assert.match(receiptMrpIssue(234.01, 78, true), /Maximum/);
   assert.match(receiptMrpIssue('', 78), /positive/);
 });
 

@@ -1,7 +1,7 @@
 import { finishAction } from '../../hooks/actionFeedback';
 import { purchaseUnitCost, purchaseCostIssue } from '../../utils/purchaseCost';
 import { commonPRSupplier, eligiblePRLines, firstPRSupplier, hasEligiblePRLines } from '../../utils/prSupplierSelection';
-import { suggestedDeliveryDate, deliveryDateIssue } from '../../utils/purchaseDeliveryDate';
+import { suggestedDeliveryDate, expectedDateIssue } from '../../utils/purchaseDeliveryDate';
 import NumberInput from '../ui/NumberInput';
 import Icon from '../ui/Icon';
 import ModalCloseButton from '../ui/ModalCloseButton';
@@ -14,7 +14,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useData } from '../../context/DataContext';
 import { useAuth } from '../../context/AuthContext';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
-import { useProductPickerKeyboard } from '../../hooks/useProductPickerKeyboard';
+import ProductMultiSelect from './ProductMultiSelect';
 import { supplierProductIds, supplierOrderIssue } from '../../utils/supplierProducts';
 import { isApprovedPR, prAllocation } from '../../utils/prAllocation';
 import useDeviceDate from '../../hooks/useDeviceDate';
@@ -25,6 +25,7 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
   const canAutoApprovePO = can('po_approve');
   const canViewStoredCost = can('products_view_cost');
   const modalRef = useRef(null);
+  const reasonRef = useRef(null);
   const sourceRef = useRef(null);
   const supplierRef = useRef(null);
   const dateRef = useRef(null);
@@ -33,7 +34,6 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
   const submitRef = useRef(null);
   const quantityRefs = useRef({});
   const costRefs = useRef({});
-  const pendingQuantityRef = useRef(null);
   useModalFocusTrap(isOpen, onClose, modalRef, sourceRef);
 
   // Active suppliers only
@@ -43,6 +43,7 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
   const [expectedDate, setExpectedDate] = useState(() => suggestedDeliveryDate());
   const deviceToday = useDeviceDate();
+  const dateIssue = expectedDateIssue(expectedDate, deviceToday);
   const [deliveryNotes, setDeliveryNotes] = useState('');
   const [orderItems, setOrderItems] = useState([]);
   const [selectedPRId, setSelectedPRId] = useState('');
@@ -75,33 +76,22 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
     setDirectReason('');
   }
 
-  // Product Search / Selector state
-  const [productSearch, setProductSearch] = useState('');
 
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
 
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const currentSupplier = suppliers.find(s => s.id === selectedSupplierId);
   const suppliedProductIds = new Set(supplierProductIds(currentSupplier));
   const supplierIssue = supplierOrderIssue(currentSupplier, orderItems);
-  const availableProducts = products.filter(p => suppliedProductIds.has(p.id) && (!linkedPR || remainingPR.some(line => line.productId === p.id && line.remaining > 0 && line.remaining === line.approved)) && (!p.status || p.status === 'ACTIVE') &&
-    !orderItems.some(item => item.productId === p.id) &&
-    (!productSearch.trim() || [p.name, p.barcode, p.sku, p.brand].some(value => value?.toLowerCase().includes(productSearch.toLowerCase()))));
-  const { activeIndex, setHighlightedIndex, listRef, onKeyDown: handleProductKeyDown } = useProductPickerKeyboard(isSearchOpen, setIsSearchOpen, availableProducts.slice(0, 10), handleAddProduct);
-  function focusAfterProductSearch(){if(orderItems[0])quantityRefs.current[orderItems[0].productId]?.focus();else submitRef.current?.focus();}
-  function focusAfterItemCost(productId){const index=orderItems.findIndex(item=>item.productId===productId),next=orderItems[index+1];if(next)quantityRefs.current[next.productId]?.focus();else submitRef.current?.focus();}
-  function handleSearchKeyDown(event){
-    if(linkedPR&&event.key==='Enter'&&!event.nativeEvent?.isComposing){event.preventDefault();focusAfterProductSearch();return;}
-    if(event.key==='Enter'&&!event.nativeEvent?.isComposing&&!availableProducts.length){event.preventDefault();submitRef.current?.focus();return;}
-    handleProductKeyDown(event);
+  function focusLine(index) {
+    const item = orderItems[index];
+    const refs = linkedPR ? costRefs : quantityRefs;
+    if (item) refs.current[item.productId]?.focus();
+    else if (supplierIssue) supplierRef.current?.focus();
+    else if (orderItems.length) submitRef.current?.focus();
+    else (linkedPR ? supplierRef : searchRef).current?.focus();
   }
-
-  useEffect(() => {
-    const input = quantityRefs.current[pendingQuantityRef.current];
-    if (input) { pendingQuantityRef.current = null; input.focus(); input.select(); }
-  }, [orderItems]);
 
   // Reset when opened (or pre-fill from approved PR)
   useEffect(() => {
@@ -116,9 +106,7 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
         setOrderItems([]);
         setDeliveryNotes('');
       }
-      setProductSearch('');
       setError('');
-      setIsSearchOpen(false);
     }
   }, [isOpen, sourcePR?.id]);
 
@@ -134,10 +122,9 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
 
   if (!isOpen) return null;
 
-  // Add line item
+  // Direct orders use the picker. Linked quantities come from the approved PR.
   function handleAddProduct(product) {
     if (!suppliedProductIds.has(product.id)) return;
-    pendingQuantityRef.current = product.id;
     const defaultCost = canViewStoredCost
       ? purchaseUnitCost(product)
       : '';
@@ -147,14 +134,12 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
       sku: product.sku || '',
       barcode: product.barcode || '',
       brand: product.brand || '',
-      orderQty: linkedPR ? remainingPR.find(line => line.productId === product.id)?.remaining || 1 : 10,
+      orderQty: 10,
       unitCost: defaultCost,
 
     };
 
     setOrderItems(prev => [...prev, newItem]);
-    setProductSearch('');
-    setIsSearchOpen(false);
   }
 
   // Update item field
@@ -183,32 +168,42 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
   async function handleSubmit() {
     if (isSubmitting) return;
     setError('');
-    if (!selectedPRId) { setError('Choose an approved PR or explicitly select Direct PO.'); return; }
-    const dateIssue = deliveryDateIssue(expectedDate);
-    if (dateIssue) { setError(dateIssue); dateRef.current?.focus(); return; }
+    if (!selectedPRId) { sourceRef.current?.focus(); setError('Choose an approved PR or explicitly select Direct PO.'); return; }
+    if (reasonRef.current && !directReason.trim()) {
+      reasonRef.current.focus();
+      setError('Explain why a separate direct PO is needed.');
+      return;
+    }
 
     if (!selectedSupplierId || currentSupplier?.status !== 'ACTIVE') {
+      supplierRef.current?.focus();
       setError('Please select an authorized supplier for this order.');
       return;
     }
-    if (supplierIssue) { setError(supplierIssue); return; }
+    if (supplierIssue) { supplierRef.current?.focus(); setError(supplierIssue); return; }
+    if (dateIssue) { dateRef.current?.focus(); return; }
     if (linkedPR && orderItems.some(item => item.orderQty > (remainingPR.find(line => line.productId === item.productId)?.remaining || 0))) { setError('An item exceeds the remaining PR quantity. Review other linked POs.'); return; }
 
 
     if (orderItems.length === 0) {
+      (linkedPR ? supplierRef : searchRef).current?.focus();
       setError('Please add at least one product item to this purchase order.');
       return;
     }
 
-    // Verify quantities
-    const invalidQty = orderItems.some(i => i.orderQty <= 0);
-    if (invalidQty) {
-      setError('All ordered quantities must be greater than 0.');
-      return;
+    for (const item of orderItems) {
+      if (item.orderQty <= 0) {
+        quantityRefs.current[item.productId]?.focus();
+        setError('All ordered quantities must be greater than 0.');
+        return;
+      }
+      const issue = purchaseCostIssue(item.unitCost);
+      if (issue) {
+        costRefs.current[item.productId]?.focus();
+        setError(item.productName + ': ' + issue);
+        return;
+      }
     }
-
-    const badCost=orderItems.find(item=>purchaseCostIssue(item.unitCost));
-    if(badCost){setError(`${badCost.productName}: ${purchaseCostIssue(badCost.unitCost)}`);costRefs.current[badCost.productId]?.focus();return;}
     setIsSubmitting(true);
     try {
       const payload = {
@@ -263,8 +258,8 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
 
         {/* Content Body */}
         <div className="p-6 space-y-5 overflow-y-auto flex-1 text-xs">
-          {error && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium">{"\n              "}<Icon name="alert" />{" "}{error}
+          {(dateIssue || error) && (
+            <div role="alert" className="sticky top-0 z-10 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium">{"\n              "}<Icon name="alert" />{" "}{dateIssue || error}
             </div>
           )}
 
@@ -280,7 +275,9 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
             <p className="text-slate-500">Approved products and quantities are filled automatically. Review the supplier, costs and delivery details.</p>
             {selectedPRId === 'DIRECT' && purchaseRequisitions.some(pr => isApprovedPR(pr) && prAllocation(pr, purchaseOrders).lines.some(line => line.remaining > 0 && orderItems.some(item => item.productId === line.productId))) && <div className="border border-amber-200 bg-amber-50 rounded-lg p-3 space-y-2">
               <p>Approved PRs already request these products. Select the PR above, or explain why this is a separate order.</p>
-              <Input maxLength={250} aria-label="Reason for separate direct PO" value={directReason} onChange={event => setDirectReason(event.target.value)} placeholder="Reason for a separate direct PO" />
+              <Input ref={reasonRef} onKeyDown={event => {
+                if (event.key === 'Enter') { event.preventDefault(); supplierRef.current?.focus(); }
+              }} maxLength={250} aria-label="Reason for separate direct PO" value={directReason} onChange={event => setDirectReason(event.target.value)} placeholder="Reason for a separate direct PO" />
             </div>}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200/80">
@@ -326,8 +323,9 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
                 keyboardNavigation
                 onSelectNext={() => deliveryNotesRef.current?.focus()}
                 value={expectedDate}
+                aria-invalid={!!dateIssue}
                 min={deviceToday}
-                className="w-full"
+                className="date-no-past w-full"
                 ariaLabel="Expected delivery date"
                 onChange={e => { setExpectedDate(e.target.value); setError(''); }}
               />
@@ -343,7 +341,7 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
                 placeholder="e.g. Unload at Bay 2, Morning 9 AM"
                 value={deliveryNotes}
                 ref={deliveryNotesRef}
-                onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); searchRef.current?.focus(); } }}
+                onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); if (linkedPR) focusLine(0); else searchRef.current?.focus(); } }}
                 onChange={e => setDeliveryNotes(e.target.value)}
                 className="w-full"
               />
@@ -353,91 +351,21 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
           {/* Section 2: Product Item Picker */}
           <div className="space-y-2">
             {supplierIssue && <p role="status" className="p-3 rounded-lg border border-amber-200 bg-amber-50 text-amber-800">{supplierIssue}</p>}
-            <div className="flex items-center justify-between">
+            {!linkedPR && <div className="flex items-center justify-between">
               <label className="font-bold text-slate-800 text-xs">
                 Add Items to Order * ({orderItems.length} added)
               </label>
               <span className="text-[11px] text-slate-400">
                 Search product catalog by name, barcode, or SKU
               </span>
-            </div>
+            </div>}
 
-            {/* Search Dropdown Input */}
-            <div className="relative">
-              <div className="relative flex-1">
-                <span className="absolute inset-y-0 left-3 flex items-center text-slate-400">{"\n                  "}<Icon name="search" />{"\n                "}</span>
-                <Input maxLength={40}
-                  ref={searchRef}
-                  type="text"
-                  placeholder="Search catalog by name, barcode, SKU, brand..."
-                  value={productSearch}
-                  role="combobox" aria-expanded={isSearchOpen} aria-controls="po-product-options" aria-autocomplete="list"
-                  aria-activedescendant={isSearchOpen && availableProducts[activeIndex] ? `po-product-option-${activeIndex}` : undefined}
-                  onKeyDown={handleSearchKeyDown}
-                  readOnly={!!linkedPR}
-                  placeholder={linkedPR?'Approved PR products are already included':'Search catalog by name, barcode, SKU, brand...'}
-                  onClick={() => { if(!linkedPR){setHighlightedIndex(0); setIsSearchOpen(true);} }}
-                  onBlur={() => setTimeout(() => setIsSearchOpen(false), 200)}
-                  onChange={e => {
-                    setProductSearch(e.target.value);
-                    setHighlightedIndex(0);
-                    setIsSearchOpen(true);
-                  }}
-                  className="w-full pl-8 pr-8"
-                />
-                {productSearch && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProductSearch('');
-                      setIsSearchOpen(false);
-                    }}
-                    className="absolute inset-y-0 right-2.5 flex items-center text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
-                   aria-label="Clear product search" title="Clear product search">
-                    <Icon name="x" />
-                  </button>
-                )}
-              </div>
-
-              {/* Suggestions Flyout */}
-              {isSearchOpen && (
-                <div ref={listRef} id="po-product-options" role="listbox" className="dropdown-menu absolute left-0 right-0 mt-1 divide-y divide-slate-100">
-                  {availableProducts.length === 0 ? (
-                    <div className="p-4 text-center text-slate-400 text-xs">
-                      {!suppliedProductIds.size
-                        ? 'No supplied products assigned. Update this supplier in the Suppliers Directory.'
-                        : products.length === 0
-                        ? 'No products in catalog yet. Please add products first.'
-                        : (productSearch.trim() ? `No matching supplied products for "${productSearch}".` : 'No more active supplied products are available to add.')}
-                    </div>
-                  ) : (
-                    availableProducts.slice(0, 10).map((prod, index) => (
-                      <div
-                        key={prod.id}
-                        id={`po-product-option-${index}`} role="option" aria-selected={index === activeIndex}
-                        onMouseEnter={() => setHighlightedIndex(index)}
-                        onMouseDown={e => {
-                          e.preventDefault();
-                          handleAddProduct(prod);
-                          setIsSearchOpen(false);
-                        }}
-                        className={`dropdown-option ${index === activeIndex ? 'dropdown-option-highlighted' : ''}`}
-                      >
-                        <div>
-                          <div className="font-bold text-slate-800">{prod.name}</div>
-                          <div className="text-[10px] text-slate-400 mt-0.5">
-                            {prod.barcode ? `Barcode: ${prod.barcode} • ` : (prod.sku ? `SKU: ${prod.sku} • ` : '')}Brand: {prod.brand || 'General'}
-                          </div>
-                        </div>
-                        <div className="text-right">
-                          <span className="text-[10px] font-bold text-blue-600 block">+ Add to Order</span>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-            </div>
+            {!linkedPR && <ProductMultiSelect inputRef={searchRef} label="Search supplied products"
+              products={products.filter(p => suppliedProductIds.has(p.id) && (!p.status || p.status === 'ACTIVE'))}
+              selectedIds={orderItems.map(item => item.productId)}
+              onToggle={product => orderItems.some(item => item.productId === product.id)
+                ? handleRemoveItem(product.id) : handleAddProduct(product)}
+              onDone={() => focusLine(0)} />}
           </div>
 
           {/* Section 3: Line Items Table */}
@@ -494,7 +422,7 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
                           <NumberInput
                             ref={node => { costRefs.current[item.productId] = node; }}
                             
-                            onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); focusAfterItemCost(item.productId); } }}
+                            onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); focusLine(orderItems.indexOf(item) + 1); } }}
                             min="0.01" required
                             step="0.01"
                             value={item.unitCost}

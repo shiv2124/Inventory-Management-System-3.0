@@ -29,12 +29,13 @@ export function SalesProvider({ children }) {
       }, failure => setError(`Sales data could not be loaded: ${failure.message} Publish the current firestore.rules in Firebase Console.`)));
     }
     const own = [where('cashierUid', '==', uid)];
-    // Home shows today's totals only. Midnight is in the store's time zone.
+    // The dashboard shows seven store days, including today.
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
     const todayStart = new Date(today + 'T00:00:00+05:30').toISOString();
     const todayEnd = new Date(Date.parse(todayStart) + 86400000).toISOString();
-    const period = pathname === '/' ? [where('createdAt', '>=', todayStart), where('createdAt', '<', todayEnd)] : [];
     const allSales = can('sales_view') || can('reports_view');
+    const start = allSales ? new Date(Date.parse(todayStart) - 6 * 86400000).toISOString() : todayStart;
+    const period = pathname === '/' ? [where('createdAt', '>=', start), where('createdAt', '<', todayEnd)] : [];
     const allRegisters = can('register_manage') || can('reports_view');
     if (can('selling_price_view') && (allSales || can('pos_billing'))) {
       listen('sales', 'sales', [...(allSales ? [] : own), ...period]);

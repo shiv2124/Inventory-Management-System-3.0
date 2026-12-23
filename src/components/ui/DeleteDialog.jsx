@@ -6,11 +6,19 @@ import Icon from './Icon';
 import Button from './Button';
 
 export default function DeleteDialog({ title, subtitle, children, onClose, onConfirm,
-  busy = false, error, confirmLabel = 'Delete', busyLabel = 'Deleting…', canConfirm = true, onInvalidConfirm }) {
+  busy = false, error, confirmLabel = 'Delete', busyLabel = 'Deleting…', canConfirm = true, initialFocusRef, onInvalidConfirm }) {
   const dialogRef = useRef(null);
   const confirmRef = useRef(null);
   const titleId = useId();
-  useModalFocusTrap(true, () => { if (!busy) onClose(); }, dialogRef, confirmRef);
+  useModalFocusTrap(true, () => { if (!busy) onClose(); }, dialogRef, initialFocusRef ?? confirmRef);
+
+  function advanceToConfirm(event) {
+    if (event.key !== 'Enter' || event.defaultPrevented || event.nativeEvent.isComposing ||
+        event.target !== initialFocusRef?.current) return;
+    event.preventDefault();
+    if (canConfirm && !busy) confirmRef.current?.focus();
+    else onInvalidConfirm?.();
+  }
 
   return <ModalPortal onClose={() => { if (!busy) onClose(); }}>
     <div className="fixed inset-0 z-50 delete-dialog-overlay">
@@ -20,7 +28,7 @@ export default function DeleteDialog({ title, subtitle, children, onClose, onCon
           <div><h2 id={titleId}>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
           <ModalCloseButton disabled={busy} onClick={onClose} aria-label="Close deletion dialog" />
         </header>
-        <div className="delete-dialog-content">{children}</div>
+        <div className="delete-dialog-content" onKeyDown={advanceToConfirm}>{children}</div>
         {error && <p role="alert" className="delete-dialog-error">{error}</p>}
         {busy && <p role="status" className="delete-dialog-progress">{busyLabel}</p>}
         <footer className="delete-dialog-footer">

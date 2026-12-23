@@ -72,6 +72,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
   const gstRef = useRef(null);
   const reorderLevelRef = useRef(null);
   const stockRotationRef = useRef(null);
+  const nonReturnableRef = useRef(null);
   const submitBtnRef = useRef(null);
 
   // Primary Form State (Preserved when opening nested sub-modals!)
@@ -300,7 +301,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
     <ModalPortal onClose={onClose}>
     <>
       <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-hidden">
-        <div ref={modalRef} className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150 max-h-[calc(100dvh-2rem)] flex flex-col">
+        <div ref={modalRef} className="bg-white rounded-2xl max-w-2xl w-full px-6 pt-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150 max-h-[calc(100dvh-2rem)] overflow-hidden flex flex-col">
 
           {/* Header */}
           <div className="flex items-center justify-between pb-4 border-b border-slate-100 shrink-0">
@@ -335,7 +336,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
           )}
 
           {/* Scrollable Form Body */}
-          <Form onSubmit={handleSubmit} className="mt-4 space-y-4 overflow-y-auto pr-1 flex-1 text-xs">
+          <Form onSubmit={handleSubmit} className="modal-entry-form -mx-6 pt-4 space-y-4 text-xs">
 
             {/* 1. BASIC IDENTITY */}
             <div className="p-4 bg-slate-50/70 border border-slate-200/70 rounded-xl space-y-3">
@@ -386,7 +387,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
                     )}
                   </div>
                   <CustomSelect
-                    ref={deptRef}
+                    ref={deptRef} required={canEditDetails}
                     searchable menuPlacement="floating" ariaLabel="Category"
                     disabled={!canEditDetails}
                     value={formData.departmentId}
@@ -395,7 +396,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
                       updateField('subCategoryId', '');
                       updateField('brand', '');
                     }}
-                    onSelectAndNext={selected => (categories.some(c => c.parentId === selected) ? subCatRef : brandRef).current?.focus()}
+                    onSelectAndNext={() => subCatRef.current?.focus()}
                     options={departments.map(d => ({
                       value: d.id,
                       label: `${d.name}${d.status === 'PENDING_APPROVAL' ? ' (Pending Approval)' : ''}`
@@ -429,10 +430,10 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
                     disabled={!canEditDetails || !formData.departmentId}
                     disabledPlaceholder={!canEditDetails ? 'Locked' : 'Pick Category First'}
                     placeholder="Select Sub-Category..."
-                    options={availableSubCategories.map(s => ({
+                    options={[...availableSubCategories.map(s => ({
                       value: s.id,
                       label: `${s.name}${s.status === 'PENDING_APPROVAL' ? ' (Pending Approval)' : ''}`
-                    }))}
+                    })), { value: '', label: 'No sub-category' }]}
                     createLabel={canEditDetails && canCreateSubCategory ? 'Create Custom Sub-Category' : ''}
                     onCreateCustom={name => { setCatalogInitialName(name || ''); setIsAddSubCatOpen(true); }}
                   />
@@ -468,7 +469,8 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
                       ...availableBrands.map(b => ({
                         value: b.name,
                         label: `${b.name}${b.status === 'PENDING_APPROVAL' ? ' (Pending Approval)' : ''}`
-                      }))
+                      })),
+                      { value: '', label: 'No brand' }
                     ]}
                     createLabel={canEditDetails && canCreateBrand && formData.departmentId ? 'Create Custom Brand' : ''}
                     onCreateCustom={name => { setCatalogInitialName(name || ''); setIsAddBrandOpen(true); }}
@@ -588,7 +590,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
                     value={formData.stockRotation}
                     onChange={val => updateField('stockRotation', val)}
                     onSelectAndNext={() => {
-                      modalRef.current?.querySelector('input[name=returnable]:checked')?.focus();
+                      nonReturnableRef.current?.focus();
                     }}
                     options={ROTATION_OPTIONS}
                   />
@@ -606,6 +608,9 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
                     <input
                       type="radio"
                       name="returnable"
+                      onKeyDown={event => {
+                        if (event.key === 'Enter') { event.preventDefault(); submitBtnRef.current?.focus(); }
+                      }}
                       disabled={!canEditDetails}
                       checked={formData.returnable === true}
                       onChange={() => updateField('returnable', true)}
@@ -618,7 +623,11 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
                     <input
                       type="radio"
                       name="returnable"
+                      onKeyDown={event => {
+                        if (event.key === 'Enter') { event.preventDefault(); submitBtnRef.current?.focus(); }
+                      }}
                       disabled={!canEditDetails}
+                      ref={nonReturnableRef}
                       checked={formData.returnable === false}
                       onChange={() => updateField('returnable', false)}
                       className="text-blue-600 focus:ring-blue-500"
@@ -689,6 +698,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
           setFormData(prev => ({
             ...prev,
             departmentId: newSubCat.parentId || prev.departmentId,
+            ...(newSubCat.parentId && newSubCat.parentId !== prev.departmentId ? { brand: '' } : {}),
             subCategoryId: newSubCat.id
           }));
           setReturnFocusTarget('brand');

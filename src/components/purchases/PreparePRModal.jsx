@@ -17,7 +17,7 @@ import Input from '../ui/Input';
 import { DatePicker } from '../ui/DatePicker';
 import NumberInput from '../ui/NumberInput';
 import './PreparePRModal.css';
-import { deliveryDateIssue } from '../../utils/purchaseDeliveryDate';
+import { expectedDateIssue } from '../../utils/purchaseDeliveryDate';
 import useDeviceDate from '../../hooks/useDeviceDate';
 
 export default function PreparePRModal({ prId, onClose }) {
@@ -36,7 +36,8 @@ export default function PreparePRModal({ prId, onClose }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const close = useCallback(() => { if (!busy) onClose(); }, [busy, onClose]);
-  useModalFocusTrap(true, close, modalRef);
+  const firstSupplierRef = useRef(null);
+  useModalFocusTrap(true, close, modalRef, firstSupplierRef);
   const pr = purchaseRequisitions.find(pr => pr.id === prId);
   if (!pr) return null;
   const progress = prAllocation(pr, purchaseOrders);
@@ -61,25 +62,36 @@ export default function PreparePRModal({ prId, onClose }) {
     if (next) supplierRefs.current[next.productId]?.focus();
     else {
       const supplierId = [...grouped.keys()][0];
-      if (supplierId) deliveryNoteRefs.current[supplierId]?.focus();
+      if (supplierId) deliveryDateRefs.current[supplierId]?.focus();
       else submitRef.current?.focus();
     }
   }
   function focusNextDeliveryNote(supplierId) {
     const ids = [...grouped.keys()], index = ids.indexOf(supplierId);
-    if (ids[index + 1]) deliveryNoteRefs.current[ids[index + 1]]?.focus();
+    if (ids[index + 1]) deliveryDateRefs.current[ids[index + 1]]?.focus();
     else submitRef.current?.focus();
   }
   const deliveryDate = id => deliveryDateRefs.current[id]?.value ?? supplierDetails[id]?.expectedDeliveryDate ?? '';
+  const invalidSupplier = [...grouped.keys()].find(id => expectedDateIssue(supplierDetails[id]?.expectedDeliveryDate, deviceToday));
+  const dateError = invalidSupplier && expectedDateIssue(supplierDetails[invalidSupplier]?.expectedDeliveryDate, deviceToday);
   async function submitOrders() {
     if (lock.current) return;
     if (!grouped.size) return;
-    const badCost=[...grouped.values()].flat().find(item=>purchaseCostIssue(item.unitCost));
-    if(badCost){setMessage(`${badCost.productName}: ${purchaseCostIssue(badCost.unitCost)}`);return;}
+    const assigned = new Map([...grouped.values()].flat().map(item => [item.productId, item]));
+    for (const line of editableLines) {
+      const item = assigned.get(line.productId);
+      if (!item) continue;
+      const issue = purchaseCostIssue(item.unitCost);
+      if (issue) {
+        costRefs.current[item.productId]?.focus();
+        setMessage(item.productName + ': ' + issue);
+        return;
+      }
+    }
     for (const supplierId of grouped.keys()) {
       const date = deliveryDate(supplierId);
-      const dateIssue = deliveryDateIssue(date);
-      if (dateIssue) { setMessage(dateIssue); deliveryDateRefs.current[supplierId]?.focus(); deliveryDateRefs.current[supplierId]?.scrollIntoView({ block: 'center' }); return; }
+      const dateIssue = expectedDateIssue(date, deviceToday);
+      if (dateIssue) { deliveryDateRefs.current[supplierId]?.focus(); deliveryDateRefs.current[supplierId]?.scrollIntoView({ block: 'center' }); return; }
     }
     lock.current = true; setBusy(true); setMessage('');
     let created = 0;
@@ -102,6 +114,9 @@ export default function PreparePRModal({ prId, onClose }) {
     <section ref={modalRef} role="dialog" aria-modal="true" aria-label={`Prepare purchase orders for ${pr.prNumber}`} className="bg-white rounded-2xl pr-prepare-dialog w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
       <header className="px-6 py-4 border-b border-slate-100 flex justify-between items-start gap-3"><div><h3 className="font-bold">Prepare Purchase Orders — {pr.prNumber}</h3><p className="text-xs text-slate-500 mt-1">Choose suppliers and costs. PO quantities use the manager’s approval.</p></div><ModalCloseButton disabled={busy} onClick={onClose} /></header>
       <div className="p-6 overflow-y-auto min-h-0 space-y-4 text-xs">
+        {dateError && <div role="alert" className="sticky top-0 z-10 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium">
+          {suppliers.find(s => s.id === invalidSupplier)?.name} — {dateError}
+        </div>}
         <p className="text-slate-500">{progress.remaining} units to prepare · {linked.length} linked POs</p>
         <div className="pr-prepare-table-wrap"><Table className="pr-prepare-table">
           <thead><tr><th>Product</th><th>PO quantity</th><th>Supplier</th><th>Purchase cost (₹)</th></tr></thead>
@@ -111,7 +126,7 @@ export default function PreparePRModal({ prId, onClose }) {
             return <tr key={line.productId}>
               <td><strong>{line.productName}</strong></td>
               <td className="font-semibold">{line.remaining === line.approved ? <>{line.approved}<span className="font-normal text-xs text-slate-400 ml-1">{unit}</span></> : '—'}</td>
-              <td>{line.remaining <= 0 ? <Badge>Assigned to PO</Badge> : line.allocated > 0 ? <span className="text-amber-700">Partly assigned. Manage linked POs first.</span> : choices(line).length ? <Select autoFocus={line.productId === firstEditableProductId} ref={node => { supplierRefs.current[line.productId] = node; }} onSelectAndNext={() => costRefs.current[line.productId]?.focus()} aria-label={`${line.productName}: supplier`} disabled={busy} value={assignments[line.productId]?.supplierId || ''} onChange={event => change(line.productId, { supplierId: event.target.value })} className="w-full"><option value="">Choose supplier</option>{choices(line).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</Select> : <span className="text-amber-700">No active supplier for this product.</span>}</td>
+              <td>{line.remaining <= 0 ? <Badge>Assigned to PO</Badge> : line.allocated > 0 ? <span className="text-amber-700">Partly assigned. Manage linked POs first.</span> : choices(line).length ? <Select ref={node => { if (line.productId === firstEditableProductId) firstSupplierRef.current = node; supplierRefs.current[line.productId] = node; }} onSelectAndNext={() => costRefs.current[line.productId]?.focus()} aria-label={`${line.productName}: supplier`} disabled={busy} value={assignments[line.productId]?.supplierId || ''} onChange={event => change(line.productId, { supplierId: event.target.value })} className="w-full"><option value="">Choose supplier</option>{choices(line).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</Select> : <span className="text-amber-700">No active supplier for this product.</span>}</td>
               <td>{line.remaining === line.approved && <NumberInput ref={node => { costRefs.current[line.productId] = node; }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); focusNextCost(line.productId); } }} aria-label={`${line.productName}: unit cost`} min="0.01" step="0.01" disabled={busy} value={assignments[line.productId]?.unitCost ?? (can('products_view_cost') ? purchaseUnitCost(product, line.estimatedCost) : purchaseUnitCost(null,line.estimatedCost))} onChange={event => change(line.productId, { unitCost: event.target.value })} className="w-28 max-w-full" />}</td>
 
             </tr>;
@@ -120,7 +135,7 @@ export default function PreparePRModal({ prId, onClose }) {
         {[...grouped].map(([id, items]) => <section key={id} className="card p-4 space-y-3">
           <div className="flex flex-wrap justify-between gap-2"><h4 className="font-semibold">{suppliers.find(s => s.id === id)?.name}</h4><strong>{new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(items.reduce((sum, item) => sum + item.orderQty * item.unitCost, 0))}</strong></div>
           <p className="text-slate-500">{items.map(item => `${item.productName}: ${item.orderQty}`).join('; ')}</p>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-3 items-center"><label className="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-3"><span className="whitespace-nowrap">Expected delivery date</span><DatePicker native keyboardNavigation className="min-w-0 w-full" ref={node => { deliveryDateRefs.current[id] = node; }} onSelectNext={() => deliveryNoteRefs.current[id]?.focus()} min={deviceToday} disabled={busy} value={supplierDetails[id]?.expectedDeliveryDate || ''} onChange={event => { const value = event.target.value; setSupplierDetails(current => ({ ...current, [id]: { ...current[id], expectedDeliveryDate: value } })); }} ariaLabel="Expected delivery date" /></label>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-3 items-center"><label className="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-3"><span className="whitespace-nowrap">Expected delivery date</span><DatePicker native keyboardNavigation className="date-no-past min-w-0 w-full" ref={node => { deliveryDateRefs.current[id] = node; }} onSelectNext={() => deliveryNoteRefs.current[id]?.focus()} min={deviceToday} disabled={busy} aria-invalid={!!expectedDateIssue(supplierDetails[id]?.expectedDeliveryDate, deviceToday)} value={supplierDetails[id]?.expectedDeliveryDate || ''} onChange={event => { const value = event.target.value; setSupplierDetails(current => ({ ...current, [id]: { ...current[id], expectedDeliveryDate: value } })); }} ariaLabel="Expected delivery date" /></label>
           <label className="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-3"><span className="whitespace-nowrap">Delivery notes</span><Input className="min-w-0 w-full" ref={node => { deliveryNoteRefs.current[id] = node; }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); focusNextDeliveryNote(id); } }} maxLength={250} disabled={busy} placeholder="Delivery instructions for this supplier" value={supplierDetails[id]?.deliveryNotes || ''} onChange={event => setSupplierDetails(current => ({ ...current, [id]: { ...current[id], deliveryNotes: event.target.value } }))} /></label></div>
           <p className="text-slate-500">{suppliers.find(s => s.id === id)?.paymentTerms || 'Net 15 Days'} · Automatic email is queued after manager approval. Sending status appears on the PO.</p>
         </section>)}

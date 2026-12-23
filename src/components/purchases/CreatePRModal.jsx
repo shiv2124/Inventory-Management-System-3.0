@@ -8,11 +8,11 @@ import Select from '../ui/Select';
 import ModalPortal from '../ui/ModalPortal';
 import Input from '../ui/Input';
 // src/components/purchases/CreatePRModal.jsx
-import { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useData } from '../../context/DataContext';
 import { useAuth } from '../../context/AuthContext';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
-import { useProductPickerKeyboard } from '../../hooks/useProductPickerKeyboard';
+import ProductMultiSelect from './ProductMultiSelect';
 import { prQuantityIssue } from '../../utils/prQuantity';
 
 export default function CreatePRModal({ isOpen, onClose, onSaved, prefillProduct = null, existingPR = null }) {
@@ -25,38 +25,21 @@ export default function CreatePRModal({ isOpen, onClose, onSaved, prefillProduct
   const searchRef = useRef(null);
   const submitRef = useRef(null);
   const quantityRefs = useRef({});
-  const pendingQuantityRef = useRef(null);
   useModalFocusTrap(isOpen, onClose, modalRef, priorityRef);
 
   const [priority, setPriority] = useState('NORMAL');
   const [notes, setNotes] = useState('');
   const [prItems, setPrItems] = useState([]);
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [productSearch, setProductSearch] = useState('');
   const [error, setError] = useState('');
   const [quantityErrorId, setQuantityErrorId] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const availableProducts = products.filter(p => p.status !== 'ARCHIVED' && !prItems.some(item => item.productId === p.id) && (!productSearch.trim() || [p.name, p.barcode, p.sku].some(value => value?.toLowerCase().includes(productSearch.trim().toLowerCase()))));
-  const { activeIndex, setHighlightedIndex, listRef, onKeyDown: handleProductKeyDown } = useProductPickerKeyboard(isSearchOpen, setIsSearchOpen, availableProducts, handleAddProduct);
-
-  useLayoutEffect(() => {
-    if (isSearchOpen) listRef.current?.parentElement?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-  }, [isSearchOpen, listRef]);
-
-  useEffect(() => {
-    const input = quantityRefs.current[pendingQuantityRef.current];
-    if (input) { pendingQuantityRef.current = null; input.focus(); input.select(); }
-  }, [prItems]);
-
   useEffect(() => {
     if (isOpen) {
       setPriority(existingPR?.priority || 'NORMAL');
       setNotes(existingPR?.notes || '');
 
-      setProductSearch('');
       setError('');
       setQuantityErrorId(null);
-      setIsSearchOpen(false);
 
       if (existingPR) {
         setPrItems(existingPR.items.map(line => { const product = products.find(p => p.id === line.productId); return { ...line, currentStock: Number(product?.stockQuantity ?? line.currentStock) || 0, incomingQty: getIncomingQtyForProduct(line.productId) }; }));
@@ -86,7 +69,6 @@ export default function CreatePRModal({ isOpen, onClose, onSaved, prefillProduct
 
   function handleAddProduct(prod) {
     setError('');
-    pendingQuantityRef.current = prod.id;
     const incoming = getIncomingQtyForProduct(prod.id);
     const defaultQty = Number(prod.preferredOrderQty) || 30;
     setPrItems(prev => [
@@ -103,9 +85,6 @@ export default function CreatePRModal({ isOpen, onClose, onSaved, prefillProduct
         estimatedCost: canViewCost ? Number(prod.purchasePrice) || 0 : 0
       }
     ]);
-
-    setProductSearch('');
-    setIsSearchOpen(false);
   }
 
   function handleQtyChange(productId, val) {
@@ -126,6 +105,7 @@ export default function CreatePRModal({ isOpen, onClose, onSaved, prefillProduct
     setQuantityErrorId(null);
 
     if (prItems.length === 0) {
+      searchRef.current?.focus();
       setError('Please add at least one item to request.');
       return;
     }
@@ -142,6 +122,7 @@ export default function CreatePRModal({ isOpen, onClose, onSaved, prefillProduct
 
     const withIncoming = prItems.filter(i => i.incomingQty > 0);
     if (withIncoming.length > 0 && !notes.trim()) {
+      notesRef.current?.focus();
       setError(
         `"${withIncoming[0].productName}" already has ${withIncoming[0].incomingQty} units on an upcoming PO. Add a justification note if you still need extra stock.`
       );
@@ -185,7 +166,7 @@ export default function CreatePRModal({ isOpen, onClose, onSaved, prefillProduct
           <ModalCloseButton onClick={onClose} />
         </div>
 
-        <Form noValidate onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto flex-1 min-h-0 text-xs">
+        <Form noValidate onSubmit={handleSubmit} className="modal-entry-form pt-6 space-y-4 text-xs">
           {error && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium">{"\n              "}<Icon name="alert" />{" "}{error}
             </div>
@@ -208,6 +189,7 @@ export default function CreatePRModal({ isOpen, onClose, onSaved, prefillProduct
             <div className="sm:col-span-2">
               <label className="block text-slate-700 font-semibold mb-1">Requisition Notes / Justification</label>
               <Input maxLength={250}
+                required={prItems.some(item => item.incomingQty > 0)}
                 ref={notesRef}
                 type="text"
                 onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); searchRef.current?.focus(); } }}
@@ -222,52 +204,12 @@ export default function CreatePRModal({ isOpen, onClose, onSaved, prefillProduct
           {/* Search Catalog */}
           <div className="relative">
             <label className="block font-bold text-slate-800 mb-1">Add Items to Requisition *</label>
-            <Input maxLength={40} ref={searchRef} type="text" className="w-full" placeholder="Search product by name, barcode, or SKU..." value={productSearch}
-              role="combobox" aria-label="Search products to add to requisition" aria-expanded={isSearchOpen} aria-controls="pr-product-options" aria-autocomplete="list"
-              aria-activedescendant={isSearchOpen && availableProducts[activeIndex] ? 'pr-product-option-' + activeIndex : undefined}
-              onKeyDown={handleProductKeyDown}
-              onClick={() => { setHighlightedIndex(0); setIsSearchOpen(true); }}
-              onBlur={() => setTimeout(() => { if (document.activeElement !== searchRef.current) setIsSearchOpen(false); }, 200)}
-              onChange={event => { setProductSearch(event.target.value); setHighlightedIndex(0); setIsSearchOpen(true); }} />
-            {isSearchOpen && (
-              <div ref={listRef} id="pr-product-options" role="listbox" className="dropdown-menu relative mt-1 divide-y divide-slate-100" style={{ maxHeight: 'min(15rem, 35dvh)', overflowY: 'auto' }}>
-                {availableProducts.length === 0 ? (
-                  <div className="p-3 text-center text-slate-400">No matching active products found.</div>
-                ) : (
-                  availableProducts.map((prod, index) => {
-                    const incoming = getIncomingQtyForProduct(prod.id);
-                    const stock = Number(prod.stockQuantity) || 0;
-                    const reorder = Number.isFinite(Number(prod.reorderLevel ?? 10)) ? Number(prod.reorderLevel ?? 10) : 10;
-                    const unit = prod.unit || 'pcs';
-                    const stockColor = stock <= 0 ? 'text-rose-600' : stock <= reorder ? 'text-amber-600' : 'text-emerald-600';
-                    const stockLabel = stock <= 0 ? 'Out of stock' : stock <= reorder ? 'Low stock' : 'In stock';
-                    return (
-                      <div
-                        key={prod.id}
-                        id={`pr-product-option-${index}`} role="option" aria-selected={index === activeIndex}
-                        onMouseEnter={() => setHighlightedIndex(index)}
-                        onMouseDown={e => {
-                          e.preventDefault();
-                          handleAddProduct(prod);
-                        }}
-                        className={`dropdown-option ${index === activeIndex ? 'dropdown-option-highlighted' : ''}`}
-                      >
-                        <div>
-                          <div className="font-bold text-slate-800">{prod.name}</div>
-                          <div className="text-[10px] text-slate-500">
-                            <span className={`font-semibold ${stockColor}`}>Stock: {stock} {unit}</span> • Reorder ≤ {reorder} {unit}
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <p className={`text-[10px] font-bold ${stockColor}`}>{stockLabel}</p>
-                          {incoming > 0 && <p className="text-[10px] text-slate-500"><Icon name="clock" /> {incoming} {unit} Upcoming PO</p>}
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            )}
+            <ProductMultiSelect inputRef={searchRef} label="Search products to add to requisition"
+              products={products.filter(p => p.status !== 'ARCHIVED')} incoming={getIncomingQtyForProduct}
+              selectedIds={prItems.map(item => item.productId)}
+              onToggle={product => prItems.some(item => item.productId === product.id)
+                ? handleRemove(product.id) : handleAddProduct(product)}
+              onDone={() => (quantityRefs.current[prItems[0]?.productId] || submitRef.current)?.focus()} />
           </div>
 
           {/* Items Table */}
@@ -307,7 +249,12 @@ export default function CreatePRModal({ isOpen, onClose, onSaved, prefillProduct
                         <NumberInput
                           ref={node => { quantityRefs.current[item.productId] = node; }}
                           
-                          onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); submitRef.current?.focus(); } }}
+                          onKeyDown={event => {
+                            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                            event.preventDefault();
+                            const next = prItems[prItems.indexOf(item) + 1];
+                            (quantityRefs.current[next?.productId] || submitRef.current)?.focus();
+                          }}
                           min="1" required
                           aria-label={`${item.productName}: requested quantity`}
                           error={quantityErrorId === item.productId ? 'Enter a whole quantity greater than 0.' : ''}

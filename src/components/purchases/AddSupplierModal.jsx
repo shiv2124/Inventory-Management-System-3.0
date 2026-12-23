@@ -135,7 +135,7 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
   const productsRef = useRef(null);
   const submitBtnRef = useRef(null);
 
-  useModalFocusTrap(true, onClose, modalRef);
+  useModalFocusTrap(true, onClose, modalRef, nameRef);
 
   useEffect(() => {
     const modal = modalRef.current;
@@ -266,7 +266,13 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
       return;
     }
     const duplicate = duplicateIssue('suppliers', { ...formData, id: supplierToEdit?.id }, suppliers || []);
-    if (duplicate) { setError(duplicate); return; }
+    if (duplicate) {
+      setError(duplicate);
+      const field = /gst/i.test(duplicate) ? gstinRef : /email/i.test(duplicate) ? emailRef
+        : /phone|mobile/i.test(duplicate) ? phoneRef : nameRef;
+      field.current?.focus();
+      return;
+    }
 
     setIsSubmitting(true);
     try {

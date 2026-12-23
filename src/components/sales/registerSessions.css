@@ -1,0 +1,28 @@
+.register-summary { container-type: inline-size; }
+.register-totals, .register-fields {
+  display: grid;
+  gap: .8rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.register-totals > div {
+  padding: .7rem .85rem;
+  border-radius: .6rem;
+  background: var(--raised-color);
+  color: var(--muted-text-color);
+  font-size: .7rem;
+}
+.register-totals > div:last-child { background: var(--primary-soft-color); }
+.register-totals dd { color: var(--text-color); font-size: .95rem; font-weight: 650; overflow-wrap: anywhere; }
+.register-fields { align-items: end; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; }
+.register-fields.register-movement { grid-template-columns: 1fr 1fr 2fr auto; }
+.register-fields label { display: grid; gap: .3rem; min-width: 0; }
+.register-fields .form-input { width: 100%; min-width: 0; }
+.register-action { justify-self: end; }
+@container (width < 740px) {
+  .register-totals, .register-fields, .register-fields.register-movement { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .register-action { grid-column: 1 / -1; }
+  .register-movement label:last-of-type { grid-column: 1 / -1; }
+}
+@container (width < 430px) {
+  .register-fields, .register-fields.register-movement { grid-template-columns: minmax(0, 1fr); }
+}

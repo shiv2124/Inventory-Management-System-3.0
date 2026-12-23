@@ -21,3 +21,10 @@ export function deliveryDateIssue(value, now = new Date()) {
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) return 'Enter a valid expected delivery date.';
   return value < earliestDeliveryDate(now) ? 'Expected delivery must be today or a future date.' : '';
 }
+
+// PO creation and goods receipt timestamps are stored as UTC instants.
+export function storeCalendarDate(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? earliestDeliveryDate(date) : '';
+}

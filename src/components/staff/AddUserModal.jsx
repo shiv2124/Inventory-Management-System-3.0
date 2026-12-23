@@ -33,6 +33,7 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole, onSaved}
   const modalRef = useRef(null);
   const nameRef = useRef(null);
   const emailRef = useRef(null);
+  const createRoleRef = useRef(null);
   const roleRef = useRef(null);
   const passwordRef = useRef(null);
 
@@ -114,7 +115,7 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole, onSaved}
     // 3. Role Check
     if (!roleId) {
       setError('Please select a role to assign.');
-      roleRef.current?.focus();
+      (availableRoles.length ? roleRef : createRoleRef).current?.focus();
       return;
     }
 
@@ -168,7 +169,7 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole, onSaved}
   return (
     <ModalPortal onClose={() => { if (!isSubmitting && !childOpen) onClose(); }}>
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs select-none">
-      <div ref={modalRef} className="bg-white w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl shadow-2xl border border-slate-200 flex flex-col animate-in fade-in zoom-in-95 duration-100">
+      <div ref={modalRef} className="bg-white w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-hidden rounded-2xl shadow-2xl border border-slate-200 flex flex-col animate-in fade-in zoom-in-95 duration-100">
 
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/50">
@@ -184,7 +185,7 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole, onSaved}
         </div>
 
         {/* Form Body */}
-        <Form onSubmit={handleSubmit} noValidate className="p-6 space-y-4 text-xs font-medium">
+        <Form onSubmit={handleSubmit} noValidate className="modal-entry-form pt-6 space-y-4 text-xs font-medium">
 
           {error && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium leading-relaxed">{"\n              "}<Icon name="alert" />{" "}{error}
@@ -238,7 +239,8 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole, onSaved}
               onKeyDown={e => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
-                  roleRef.current?.focus();
+                  if (availableRoles.length) roleRef.current?.focus();
+                  else createRoleRef.current?.focus();
                 }
               }}
               className="w-full"
@@ -254,7 +256,7 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole, onSaved}
               </label>
               {(isAdmin || currentUser?.roleId === 'role_admin' || hasPermission('roles_manage')) && onOpenAddRole && (
                 <button
-                  type="button"
+                  ref={createRoleRef} type="button"
                   onClick={() => {
                     setRoleCreated(true);setChildOpen(true);
                   }}

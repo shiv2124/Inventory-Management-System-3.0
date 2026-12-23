@@ -20,7 +20,6 @@ export default function AddCategoryModal({
   onSuccess = null,
   onSaved,
   initialName = '',
-  submitNameOnEnter = false
 }) {
   const { categories, addCategory, editCategory } = useData();
   const { currentUser, can } = useAuth();
@@ -34,14 +33,13 @@ export default function AddCategoryModal({
 
   const isEditing = Boolean(categoryToEdit && categoryToEdit.id);
   const isCreatingSubCategory = forceSubCategory || Boolean(presetParentId) || Boolean(categoryToEdit?.parentId);
-  const isParentLocked = Boolean(presetParentId) && !isEditing;
   useModalFocusTrap(
     isOpen && !isNestedDeptOpen,
     onClose,
     modalRef,
     returnToName
       ? nameRef
-      : isCreatingSubCategory && !isEditing && !isParentLocked
+      : isCreatingSubCategory
       ? deptSelectRef
       : nameRef
   );
@@ -83,7 +81,7 @@ export default function AddCategoryModal({
   function handleNameKeyDown(event) {
     if (event.key !== 'Enter' || event.nativeEvent?.isComposing) return;
     event.preventDefault();
-    if (isSubmitting || success) return;
+    if (isSubmitting) return;
     if (!name.trim()) {
       setError('Please enter a name.');
       return;
@@ -94,10 +92,6 @@ export default function AddCategoryModal({
       return;
     }
     setError('');
-    if (submitNameOnEnter) {
-      event.currentTarget.form?.requestSubmit();
-      return;
-    }
     submitRef.current?.focus();
   }
 
@@ -154,7 +148,7 @@ export default function AddCategoryModal({
     <ModalPortal onClose={onClose}>
     <>
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-      <div ref={modalRef} className="bg-white rounded-2xl max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto w-full p-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+      <div ref={modalRef} className="bg-white rounded-2xl max-w-md max-h-[calc(100dvh-2rem)] overflow-hidden flex flex-col w-full px-6 pt-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
 
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-100">
@@ -194,7 +188,7 @@ export default function AddCategoryModal({
         )}
 
         {/* Form */}
-        <Form onSubmit={handleSubmit} className="mt-4 space-y-4">
+        <Form onSubmit={handleSubmit} className="modal-entry-form -mx-6 pt-4 space-y-4">
 
           {/* Category Selector (ONLY shown when adding/editing a Sub-Category) */}
           {isCreatingSubCategory && (
@@ -203,11 +197,9 @@ export default function AddCategoryModal({
                 Parent Category <span className="text-rose-500">*</span>
               </label>
               <CustomSelect
-                ref={deptSelectRef}
+                ref={deptSelectRef} required ariaLabel="Parent category"
                 menuPlacement="floating"
                 searchable
-                disabled={isParentLocked}
-                autoFocus={!isEditing && !isParentLocked}
                 value={parentId}
                 onChange={val => { setParentId(val); setError(''); }}
                 onSelectAndNext={() => nameRef.current?.focus()}
@@ -216,7 +208,7 @@ export default function AddCategoryModal({
                   label: `${dept.name}`
                 }))}
                 placeholder="Select Parent Category..."
-                createLabel={!isParentLocked && (can('categories_create') || can('categories_propose')) ? 'Create Custom Category' : ''}
+                createLabel={(can('categories_create') || can('categories_propose')) ? 'Create Custom Category' : ''}
                 onCreateCustom={typedName => {
                   setNestedDeptInitialName(typedName || '');
                   setIsNestedDeptOpen(true);
