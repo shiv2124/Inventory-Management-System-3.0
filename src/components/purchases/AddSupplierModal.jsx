@@ -131,6 +131,7 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
   const gstinRef = useRef(null);
   const paymentTermsRef = useRef(null);
   const customTermsRef = useRef(null);
+  const setTermsRef = useRef(null);
   const addressRef = useRef(null);
   const productsRef = useRef(null);
   const submitBtnRef = useRef(null);
@@ -161,7 +162,13 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
 
   const [otherTerms, setOtherTerms] = useState(() => Boolean(supplierToEdit?.paymentTerms &&
     !DEFAULT_PAYMENT_TERMS.some(term => term.value === supplierToEdit.paymentTerms)));
-  const [customTerms, setCustomTerms] = useState(() => supplierToEdit?.paymentTerms || '');
+  const [customTerms, setCustomTerms] = useState(() =>
+    DEFAULT_PAYMENT_TERMS.some(term => term.value === supplierToEdit?.paymentTerms) ? '' : supplierToEdit?.paymentTerms || '');
+  const [editingTerms, setEditingTerms] = useState(false);
+
+  useEffect(() => {
+    if (editingTerms) customTermsRef.current?.focus();
+  }, [editingTerms]);
 
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -184,6 +191,7 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
 
   function setPaymentTerms(value) {
     setOtherTerms(value === '__other__');
+    setEditingTerms(value === '__other__');
     setFormData(prev => ({ ...prev, paymentTerms: value === '__other__' ? customTerms : value }));
   }
 
@@ -195,10 +203,11 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
     }
     setFormData(prev => ({ ...prev, paymentTerms: customTerms.trim() }));
     setError('');
+    setEditingTerms(false);
     addressRef.current?.focus();
   }
 
-  const paymentTermOptions = [...DEFAULT_PAYMENT_TERMS, { value: '__other__', label: 'Other' }];
+  const paymentTermOptions = [...DEFAULT_PAYMENT_TERMS, { value: '__other__', label: otherTerms && !editingTerms && formData.paymentTerms ? `Others (${formData.paymentTerms})` : 'Others' }];
 
   function handleAddressKeyDown(e) {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -213,8 +222,9 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
     setError('');
     setSuccess('');
 
-    if (otherTerms && !customTerms.trim()) {
-      setError('Enter custom payment terms.');
+    if (otherTerms && (editingTerms || !customTerms.trim())) {
+      setError('Set the custom payment terms before saving the supplier.');
+      setEditingTerms(true);
       customTermsRef.current?.focus();
       return;
     }
@@ -473,12 +483,20 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
                 options={paymentTermOptions}
                 value={otherTerms ? '__other__' : formData.paymentTerms}
                 onChange={setPaymentTerms}
+                createLabel="Others"
+                createWhenNoMatch
+                onCreateCustom={value => {
+                  setCustomTerms(value);
+                  setOtherTerms(true);
+                  setEditingTerms(true);
+                  window.setTimeout(() => customTermsRef.current?.focus(), 0);
+                }}
                 onSelectAndNext={value => {
                   if (value === '__other__') customTermsRef.current?.focus();
                   else addressRef.current?.focus();
                 }}
               />
-              {otherTerms && <div className="mt-2 flex items-center gap-2">
+              {editingTerms && <div className="mt-2 flex items-center gap-2">
                 <Input
                   ref={customTermsRef}
                   aria-label="Custom payment terms"
@@ -490,12 +508,12 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
                     if (event.key === 'Enter' && !event.isComposing) {
                       event.preventDefault();
                       event.stopPropagation();
-                      applyCustomTerms();
+                      setTermsRef.current?.focus();
                     }
                   }}
                   className="w-full"
                 />
-                <Button type="button" onClick={applyCustomTerms}>Set</Button>
+                <Button ref={setTermsRef} type="button" onClick={applyCustomTerms}>Set</Button>
               </div>}
             </div>
           </div>
