@@ -130,6 +130,7 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
   const emailRef = useRef(null);
   const gstinRef = useRef(null);
   const paymentTermsRef = useRef(null);
+  const customTermsRef = useRef(null);
   const addressRef = useRef(null);
   const productsRef = useRef(null);
   const submitBtnRef = useRef(null);
@@ -158,7 +159,9 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
 
   const [formData, setFormData] = useState(() => ({ ...initialSupplier(supplierToEdit), productIds: supplierProductIds(supplierToEdit) }));
 
-  // Scoped only to the currently open supplier form — never pollutes future suppliers!
+  const [otherTerms, setOtherTerms] = useState(() => Boolean(supplierToEdit?.paymentTerms &&
+    !DEFAULT_PAYMENT_TERMS.some(term => term.value === supplierToEdit.paymentTerms)));
+  const [customTerms, setCustomTerms] = useState(() => supplierToEdit?.paymentTerms || '');
 
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -180,12 +183,22 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
   }
 
   function setPaymentTerms(value) {
-    setFormData(prev => ({ ...prev, paymentTerms: value }));
+    setOtherTerms(value === '__other__');
+    setFormData(prev => ({ ...prev, paymentTerms: value === '__other__' ? customTerms : value }));
   }
 
-  const paymentTermOptions = DEFAULT_PAYMENT_TERMS.some(term => term.value === formData.paymentTerms)
-    ? DEFAULT_PAYMENT_TERMS
-    : [...DEFAULT_PAYMENT_TERMS, { value: formData.paymentTerms, label: formData.paymentTerms }];
+  function applyCustomTerms() {
+    if (!customTerms.trim()) {
+      setError('Enter custom payment terms.');
+      customTermsRef.current?.focus();
+      return;
+    }
+    setFormData(prev => ({ ...prev, paymentTerms: customTerms.trim() }));
+    setError('');
+    addressRef.current?.focus();
+  }
+
+  const paymentTermOptions = [...DEFAULT_PAYMENT_TERMS, { value: '__other__', label: 'Other' }];
 
   function handleAddressKeyDown(e) {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -199,6 +212,12 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
     if (isSubmitting) return;
     setError('');
     setSuccess('');
+
+    if (otherTerms && !customTerms.trim()) {
+      setError('Enter custom payment terms.');
+      customTermsRef.current?.focus();
+      return;
+    }
 
     if (!formData.name.trim()) {
       setError('Supplier Company / Distributor Name is required.');
@@ -259,7 +278,7 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
         email: formData.email.trim(),
         gstin: formData.gstin.trim().toUpperCase(),
         address: formData.address.trim(),
-        paymentTerms: formData.paymentTerms,
+        paymentTerms: otherTerms ? customTerms.trim() : formData.paymentTerms,
         ...supplierProductMetadata(formData.productIds, products || [], categories || [], brands || []),
         productIds: formData.productIds,
         status: formData.status
@@ -447,20 +466,37 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
               <CustomSelect
                 ref={paymentTermsRef}
                 searchable
+                menuPlacement="floating"
                 searchMaxLength={60}
                 ariaLabel="Payment & Credit Terms"
-                placeholder="Search or enter credit terms"
+                placeholder="Search payment terms"
                 options={paymentTermOptions}
-                value={formData.paymentTerms}
+                value={otherTerms ? '__other__' : formData.paymentTerms}
                 onChange={setPaymentTerms}
-                onSelectAndNext={() => addressRef.current?.focus()}
-                createLabel="Use credit terms"
-                createWhenNoMatch
-                onCreateCustom={value => {
-                  setPaymentTerms(value);
-                  addressRef.current?.focus();
+                onSelectAndNext={value => {
+                  if (value === '__other__') customTermsRef.current?.focus();
+                  else addressRef.current?.focus();
                 }}
               />
+              {otherTerms && <div className="mt-2 flex items-center gap-2">
+                <Input
+                  ref={customTermsRef}
+                  aria-label="Custom payment terms"
+                  maxLength={60}
+                  placeholder="e.g. Net 45 Days or 50% Advance"
+                  value={customTerms}
+                  onChange={event => { setCustomTerms(event.target.value); setError(''); }}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter' && !event.isComposing) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      applyCustomTerms();
+                    }
+                  }}
+                  className="w-full"
+                />
+                <Button type="button" onClick={applyCustomTerms}>Set</Button>
+              </div>}
             </div>
           </div>
 
