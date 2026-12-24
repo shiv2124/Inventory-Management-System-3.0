@@ -89,7 +89,7 @@ export default function PRDetailsModal({ prId, onClose, onPrepare, onViewOrders,
           {pr.notes && <p className="text-slate-700"><span className="font-semibold">Note: </span>{pr.notes}</p>}
           <TableScroll><Table className={'pr-review-table' + (reviewing ? '' : ' pr-review-readonly')}>
             <colgroup><col /><col className="pr-requested-col" /><col className="pr-approved-col" /><col className="pr-decision-col" /></colgroup>
-            <thead><tr><th>Product</th><th>Requested</th><th>Approved</th><th>{reviewing ? 'Decision' : 'Review'}</th></tr></thead>
+            <thead><tr><th>Product</th><th>Requested</th><th>{reviewing ? 'Decision' : 'Review'}</th><th>Approved</th></tr></thead>
             <tbody>{progress.lines.map((line, index) => {
               function focusNextDecision() {
                 const next = progress.lines[index + 1];
@@ -106,12 +106,6 @@ export default function PRDetailsModal({ prId, onClose, onPrepare, onViewOrders,
 
                 </td>
                 <td><span className="font-medium">{line.requested}</span><span className="text-xs text-slate-400 ml-1">{unit}</span></td>
-                <td>{reviewing ? review?.decision === 'REJECT' ? <span className="text-slate-400">0</span> : <NumberInput onKeyDown={event => {
-                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                      event.preventDefault();
-                      focusNextDecision();
-                    }
-                  }} ref={node => { fieldRefs.current[`${line.productId}-approvedQty`] = node; }} error={fieldError(line.productId, 'approvedQty')} aria-label={'Approved quantity for ' + line.productName} disabled={busy || review?.decision !== 'APPROVE'} min="1" value={review?.decision === 'APPROVE' ? review.approvedQty : ''} onChange={e => change(line.productId, { approvedQty: e.target.value })} style={{ width: '5rem' }} /> : isApprovedPR(pr) || pr.lineReviews ? line.approved : '—'}</td>
                 <td>{reviewing ? <>
                   <Select onSelectAndNext={decision => {
                     if (decision === 'APPROVE') fieldRefs.current[line.productId + '-approvedQty']?.focus();
@@ -121,6 +115,12 @@ export default function PRDetailsModal({ prId, onClose, onPrepare, onViewOrders,
                   </Select>
                   {fieldError(line.productId, 'decision') && <p className="field-error">{fieldError(line.productId, 'decision')}</p>}
                 </> : review?.decision === 'REJECT' ? 'Rejected' : review?.decision === 'APPROVE' || isApprovedPR(pr) ? line.approved < line.requested ? 'Reduced' : line.approved > line.requested ? 'Increased' : 'Approved' : 'Awaiting review'}</td>
+                <td>{reviewing ? review?.decision === 'REJECT' ? <span className="text-slate-400">0</span> : <NumberInput onKeyDown={event => {
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      focusNextDecision();
+                    }
+                  }} ref={node => { fieldRefs.current[`${line.productId}-approvedQty`] = node; }} error={fieldError(line.productId, 'approvedQty')} aria-label={'Approved quantity for ' + line.productName} disabled={busy || review?.decision !== 'APPROVE'} min="1" value={review?.decision === 'APPROVE' ? review.approvedQty : ''} onChange={e => change(line.productId, { approvedQty: e.target.value })} style={{ width: '5rem' }} /> : isApprovedPR(pr) || pr.lineReviews ? line.approved : '—'}</td>
               </tr>;
             })}</tbody>
           </Table></TableScroll>

@@ -38,6 +38,7 @@ const CustomSelect = forwardRef(function CustomSelect(
     autoOpenOnMount = false,
     autoFocus = false,
     searchable = false,
+    searchMaxLength = 80,
     ariaLabel,
     typeahead = false,
     triggerClassName = '',
@@ -66,15 +67,42 @@ const CustomSelect = forwardRef(function CustomSelect(
   useEffect(() => { latestOptions.current = { options, value }; }, [options, value]);
 
   const hasCreateOption = Boolean(createLabel && onCreateCustom && (!createWhenNoMatch ||
-    (query.trim() && !options.some(option => option.label.trim().toLowerCase() === query.trim().toLowerCase()))));
+    (query.trim() && !options.some(option => [option.label, option.value].some(text => String(text).trim().toLowerCase() === query.trim().toLowerCase())))));
   const visibleOptions = searchable || typeahead ? filterSelectOptions(options, query) : options;
   const totalItems = visibleOptions.length + (hasCreateOption ? 1 : 0);
 
   const selectedValues = multiple && Array.isArray(value) ? value : [];
   const isSelected = option => multiple ? selectedValues.includes(option.value) : option.value === value;
+  const names = multiple && !selectionLabel && selectedValues.length
+    ? new Map(options.map(option => [option.value, option.selectionName ?? option.label]))
+    : null;
+  const summary = selectionLabel || (names && selectedValues.map(id => names.get(id)).filter(Boolean).join(', '));
   const selectedOption = multiple
-    ? selectedValues.length ? { label: selectionLabel || `${selectedValues.length} selected` } : undefined
+    ? selectedValues.length ? { label: summary } : undefined
     : options.find((opt) => opt.value === value);
+  const showingNames = multiple && !!summary && (!isOpen || !query);
+
+  // Keep the full summary available for native Left/Right caret navigation.
+  useLayoutEffect(() => {
+    if (showingNames && searchable) {
+      buttonRef.current?.setSelectionRange(0, 0);
+      if (buttonRef.current) buttonRef.current.scrollLeft = 0;
+    }
+  }, [summary, showingNames, searchable]);
+
+  function closeOnDoubleClick(event) {
+    if (!multiple || disabled) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setIsOpen(false);
+    setQuery('');
+  }
+
+  function search(text) {
+    setQuery(text.slice(0, searchMaxLength));
+    setHighlightedIndex(0);
+    setIsOpen(true);
+  }
 
   useImperativeHandle(ref, () => ({
     focus: () => {
@@ -281,8 +309,8 @@ const CustomSelect = forwardRef(function CustomSelect(
     {visibleOptions.length === 0 && <div className="px-3 py-2 text-slate-400 italic">{query ? 'No matching options' : 'No options available'}</div>}
     {visibleOptions.map((opt, idx) => <button key={String(opt.value)} type="button" role="option" id={`${listId}-option-${idx}`}
       tabIndex={-1} disabled={opt.disabled} aria-selected={isSelected(opt)}
-      onMouseDown={event => { event.preventDefault(); event.stopPropagation(); }} onMouseEnter={() => setHighlightedIndex(idx)}
-      onClick={event => { event.stopPropagation(); selectByIndex(idx); }}
+      onDoubleClick={closeOnDoubleClick} onMouseDown={event => { event.preventDefault(); event.stopPropagation(); }} onMouseEnter={() => setHighlightedIndex(idx)}
+      onClick={event => { event.stopPropagation(); if (multiple && event.detail > 1) { closeOnDoubleClick(event); return; } selectByIndex(idx); }}
       className={`dropdown-option ${idx === highlightedIndex ? 'dropdown-option-highlighted' : isSelected(opt) ? 'dropdown-option-selected' : ''}`}>
       {renderOption ? renderOption(opt) : <span className="truncate">{opt.label}</span>}{isSelected(opt) && <span aria-hidden="true"><Icon name="check" /></span>}
     </button>)}
@@ -291,21 +319,28 @@ const CustomSelect = forwardRef(function CustomSelect(
       className={`dropdown-option dropdown-create ${highlightedIndex === visibleOptions.length ? 'dropdown-option-highlighted' : ''}`}><span>+</span><span>{createLabel}{createWhenNoMatch && query.trim() ? ` “${query.trim()}”` : ''}</span></button>}
   </div>;
   return (
-    <div ref={containerRef} onBlur={handleBlur} className={`relative ${className}`}>
+    <div ref={containerRef} onDoubleClick={closeOnDoubleClick} onBlur={handleBlur} className={`relative ${className}`}>
       {searchable ? <div className={`dropdown-trigger searchable-dropdown ${isOpen ? 'dropdown-open' : ''} ${disabled ? 'opacity-50' : ''} ${triggerClassName}`}>
-        <input maxLength={80}
+        {multiple && isOpen && query && summary &&
+          <span className="max-w-[50%] shrink-0 truncate" title={summary}>{summary}</span>}
+        <input maxLength={showingNames ? undefined : searchMaxLength} title={multiple && summary ? summary : undefined}
           ref={buttonRef} id={triggerId} autoFocus={autoFocus} type="text" role="combobox" aria-label={ariaLabel || placeholder} aria-required={required} data-empty={!selectedOption || selectedOption.value === '' ? true : undefined}
           aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={isOpen}
           aria-controls={isOpen ? listId : undefined}
           aria-activedescendant={isOpen && visibleOptions[highlightedIndex] ? `${listId}-option-${highlightedIndex}` : undefined}
           disabled={disabled} autoComplete="off"
           placeholder={disabled && disabledPlaceholder ? disabledPlaceholder : placeholder}
-          value={isOpen ? query : selectedOption?.label || ''}
-          onFocus={event => { event.currentTarget.select(); onFocus?.(event); }}
+          value={showingNames ? summary : isOpen ? query : selectedOption?.label || ''}
+          onFocus={event => { if (!multiple) event.currentTarget.select(); onFocus?.(event); }}
           onClick={() => { if (!isOpen) { setQuery(''); setHighlightedIndex(0); setIsOpen(true); } }}
-          onChange={event => { setQuery(event.target.value); setHighlightedIndex(0); setIsOpen(true); }}
+          onPaste={event => {
+            if (!showingNames) return;
+            event.preventDefault();
+            search(event.clipboardData.getData('text'));
+          }}
+          onChange={event => search(showingNames ? event.nativeEvent.data ?? '' : event.target.value)}
           onKeyDown={handleKeyDown}
-          className="dropdown-search-input"
+          className={showingNames ? 'dropdown-search-input text-ellipsis' : 'dropdown-search-input'}
         />
         <button type="button" tabIndex={searchable ? -1 : undefined} disabled={disabled} aria-label={`Toggle ${ariaLabel || placeholder}`}
           onMouseDown={event => event.preventDefault()}

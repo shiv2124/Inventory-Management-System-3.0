@@ -127,6 +127,7 @@ test('role proposal and independent approval keep critical margin authority owne
 test('actual Firestore gateway runs PR → PO → GRN → pricing → checkout without client financial writes',async()=>{
   await seed(`store_memberships/checker`,{storeId,isActive:true,status:'ACTIVE',roleId:'role_checker'});
   await adminDb.doc(`stores/${storeId}/roles/role_checker`).update({permissions:['products_approve','products_view','categories_approve','categories_view','subcategories_approve','subcategories_view','brands_approve','brands_view','approve_staff','approve_roles','pr_approve','po_approve','products_view_cost','pricing_approve','selling_price_view','mrp_view','margin_view']});
+  await seed('margin_policy_versions/__epoch',{version:'v1'});
   const checkerGateway=createSparkGateway(checker,()=> 'checker');
   await seed('purchase_requisitions/pilot',{id:'pilot',prNumber:'PR-PILOT',status:'PENDING_APPROVAL',createdByUid:'creator',items:[{productId:'public',productName:'Test public',requestedQty:25}],totalQty:25});
   await seed('suppliers/supplier',{id:'supplier',name:'Supplier',status:'ACTIVE',productIds:['public'],gstin:'24AAACN1234F1Z5'});
@@ -137,7 +138,7 @@ test('actual Firestore gateway runs PR → PO → GRN → pricing → checkout w
   const po=await buyerGateway({action:'createPO',operationId:'pilot-po',order:{prId:'pilot',supplierId:'supplier',items:[{productId:'public',productName:'Test public',orderQty:25,unitCost:40}]}});
   await checkerGateway({action:'reviewPO',poId:po.item.id,decision:'APPROVE'});
   await createSparkGateway(margin,()=> 'margin')({action:'setPolicy',scope:'product_public',minimum:15});
-  const receiving={action:'receive',operationId:'pilot-grn',poId:po.item.id,invoiceNumber:'INV-PILOT',invoiceDate:'2026-12-09',receivedItems:[{productId:'public',receivedQty:20,damagedQty:5,expiryGroups:[{quantity:10,mrp:50,expiryDate:'2030-06-01'},{quantity:10,mrp:55,expiryDate:'2030-08-01'}]}]};
+  const receiving={action:'receive',operationId:'pilot-grn',poId:po.item.id,invoiceNumber:'INV-PILOT',invoiceDate:'2026-12-09',receivedItems:[{productId:'public',receivedQty:20,damagedQty:5,rejectionReason:'Broken packaging',expiryGroups:[{quantity:10,mrp:50,expiryDate:'2030-06-01'},{quantity:10,mrp:55,expiryDate:'2030-08-01'}]}]};
   const receiverGateway=createSparkGateway(financeReceiver,()=> 'financeReceiver');
   await receiverGateway(receiving);await receiverGateway(receiving);
   const projected=await handleInventoryAction(tenantDatabase(adminDb,storeId),'receiver',{action:'receivingData'});assert.ok(!JSON.stringify(projected).includes('unitCost'));assert.ok(!JSON.stringify(projected).includes('purchasePrice'));

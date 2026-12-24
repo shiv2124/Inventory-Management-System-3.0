@@ -40,7 +40,49 @@ export const DatePicker = forwardRef(function DatePicker({ id, value = '', onCha
   useEffect(() => { const close = event => { if (!ref.current?.contains(event.target)) setOpen(false); }; document.addEventListener('mousedown', close); return () => document.removeEventListener('mousedown', close); }, []);
   useEffect(()=>{if(!open||!keyboardNavigation)return;const frame=window.requestAnimationFrame(()=>ref.current?.querySelector(`[data-date="${activeDate}"]:not(:disabled)`)?.focus());return()=>window.cancelAnimationFrame(frame);},[open,keyboardNavigation,activeDate,month]);
   const text = value ? label(value) : placeholder;
-  if(native)return <input ref={nativeRef} id={id} type="date" lang="en-GB" aria-label={ariaLabel} aria-invalid={ariaInvalid} aria-describedby={ariaDescribedBy} required={required} className={`form-input date-picker-native ${className}`.trim()} value={value} min={min} max={max} disabled={disabled} onChange={onChange} onKeyDown={event=>{onKeyDown?.(event);if(keyboardNavigation&&event.key==='ArrowDown'&&!event.altKey&&!event.ctrlKey&&!event.metaKey){event.preventDefault();try{event.currentTarget.showPicker?.();}catch{/* Browser date picker may be unavailable in some environments. */}}if(onSelectNext&&event.key==='Enter'&&!event.nativeEvent?.isComposing){event.preventDefault();onSelectNext?.();}}} onKeyUp={onKeyUp} onBlur={onBlur} onFocus={onFocus}/>;
+  const typedDigits = useRef('');
+  function resetDigits() { typedDigits.current = ''; }
+
+  function handleNativeChange(event) {
+    const year = event.target.value.split('-')[0];
+    // Native date fields emit zero-padded partial years (e.g. 0002). Discard
+    // preceding day/month keystrokes when the user starts typing the year.
+    if (year && year !== value.split('-')[0] && Number(year) < 10) {
+      typedDigits.current = year.slice(-1);
+    }
+    onChange?.(event);
+  }
+
+  function handleNativeKey(event) {
+    const input = event.currentTarget;
+    if (/^[0-9]$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      // Chrome otherwise rolls a fifth digit into a four-digit year. Day and month
+      // already advance automatically, so only stop a completed year sequence.
+      const year = input.value.split('-')[0];
+      if (year && typedDigits.current === year) {
+        event.preventDefault();
+        return;
+      }
+      typedDigits.current = (typedDigits.current + event.key).slice(-4);
+    } else if (!['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) {
+      resetDigits();
+    }
+    onKeyDown?.(event);
+    if (keyboardNavigation && event.key === 'ArrowDown' && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      try { input.showPicker?.(); } catch { /* Native picker may be unavailable. */ }
+    }
+    if (onSelectNext && event.key === 'Enter' && !event.nativeEvent?.isComposing) {
+      event.preventDefault();
+      onSelectNext();
+    }
+  }
+
+  if (native) return <input ref={nativeRef} id={id} type="date" lang="en-GB" aria-label={ariaLabel}
+    aria-invalid={ariaInvalid} aria-describedby={ariaDescribedBy} required={required}
+    className={`form-input date-picker-native ${className}`.trim()} value={value} min={min} max={max || '9999-12-31'}
+    disabled={disabled} onChange={handleNativeChange} onKeyDown={handleNativeKey} onKeyUp={onKeyUp}
+    onPointerDown={resetDigits} onBlur={event => { resetDigits(); onBlur?.(event); }} onFocus={onFocus}/>;
   const toggle = () => { if (disabled) return; const next = !open; if (next) { const rect = ref.current?.querySelector('button')?.getBoundingClientRect(); const popupHeight = 270; const top = rect && rect.bottom + 6 + popupHeight > window.innerHeight ? rect.top - popupHeight - 6 : rect?.bottom + 6; setPosition(rect ? { top, left: Math.max(8, Math.min(rect.left, window.innerWidth - 240)) } : null); const initial=value||min||iso(new Date());setActiveDate(initial);setMonth(parse(initial)||new Date()); } setOpen(next); };
   function moveActiveDate(event){
     if(!keyboardNavigation)return;

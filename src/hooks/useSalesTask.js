@@ -11,13 +11,14 @@ export default function useSalesTask(scope = 'page') {
   const attempt = useRef(restored);
   function remember(request) { try { if (request) sessionStorage.setItem(storageKey, JSON.stringify(request)); else sessionStorage.removeItem(storageKey); } catch { /* The in-memory retry id still protects this tab. */ } }
   const busyRef = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState(null);
+  const busy = busyAction !== null;
   const [pending, setPending] = useState(Boolean(restored));
   const [error, setError] = useState(restored ? 'A previous operation still needs confirmation. Retry the same operation.' : '');
   const [notice, setNotice] = useState('');
   async function execute(request) {
     if (busyRef.current) return;
-    busyRef.current = true; setBusy(true); setError(''); setNotice('');
+    busyRef.current = true; setBusyAction(request.action); setError(''); setNotice('');
     try {
       const result = await perform(request.action, request.values, request.id);
       attempt.current = null; remember(null); setPending(false); setNotice(result.message);
@@ -27,9 +28,9 @@ export default function useSalesTask(scope = 'page') {
       if (failure.uncertain) { attempt.current = request; setPending(true); }
       else { attempt.current = null; remember(null); setPending(false); }
       setError(failure.message);
-    } finally { busyRef.current = false; setBusy(false); }
+    } finally { busyRef.current = false; setBusyAction(null); }
   }
-  return { busy, pending, locked: busy || pending, error, notice,
+  return { busy, busyAction, pending, locked: busy || pending, error, notice,
     run(action, values, onSuccess) {
       if (attempt.current || busyRef.current) return;
       const request = { action, values, onSuccess, id: crypto.randomUUID() };

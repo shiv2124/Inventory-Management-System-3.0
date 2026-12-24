@@ -33,7 +33,7 @@ test('retired Settings preparation action is unavailable and leaves existing rec
   await assert.rejects(handleInventoryAction(db,'owner',{action:'prepareLegacyPricing',apply:true}),/Unknown inventory operation/);
   assert.deepEqual(db.read('products/water'),before);
 });
-const receive=(operationId='delivery1',quantity=20,damaged=0,groups=[{quantity,mrp:50,expiryDate:'2030-06-01'}])=>({action:'receive',operationId,poId:'po1',invoiceNumber:'INV-1',invoiceDate:'2026-12-09',receivedItems:[{productId:'water',receivedQty:quantity,damagedQty:damaged,expiryGroups:groups}]});
+const receive=(operationId='delivery1',quantity=20,damaged=0,groups=[{quantity,mrp:50,expiryDate:'2030-06-01'}])=>({action:'receive',operationId,poId:'po1',invoiceNumber:'INV-1',invoiceDate:'2026-12-09',receivedItems:[{productId:'water',receivedQty:quantity,damagedQty:damaged,missingQty:Math.max(0,500-quantity-damaged),rejectionReason:damaged?"Broken":"",expiryGroups:groups}]});
 
 test('spot purchases validate costs and expiry, merge matching batches and remain idempotent', async () => {
   const db=fixture();
@@ -142,8 +142,8 @@ test('480 accepted grouped units and 20 damage commit atomically, preserve old s
 
 test('MRP/expiry matching merges physical batches but differing purchase costs retain separate receipt layers',async()=>{
   const db=fixture();await handleInventoryAction(db,'receiver',receive());
-  db.put('purchase_orders/po1',{...db.read('purchase_orders/po1'),items:[{...db.read('purchase_orders/po1').items[0],unitCost:45}]});
-  await handleInventoryAction(db,'receiver',receive('delivery2'));
+  db.put('purchase_orders/po2',{...db.read('purchase_orders/po1'),status:'ORDERED',totalReceivedQty:0,items:[{productId:'water',orderQty:500,receivedQty:0,unitCost:45}]});
+  await handleInventoryAction(db,'receiver',{...receive('delivery2'),poId:'po2'});
   assert.equal(Object.keys(db.read('batch_stock/water').groups).length,1);
   assert.equal(Object.values(db.read('batch_stock/water').groups)[0].quantity,40);
   assert.deepEqual(Object.values(db.read('inventory_costs/water').layers).map(l=>l.unitCostPaise).sort(),[4000,4500]);
@@ -199,9 +199,11 @@ test('price changes leave existing unallocated stock unchanged and refuse a new 
 });
 
 test('financial sanitization works recursively; receiving-only staff cannot read costs or retail prices',async()=>{
-  const db=fixture();await handleInventoryAction(db,'receiver',receive());
+  const db=fixture();
   const data=await handleInventoryAction(db,'receiver',{action:'receivingData'});
   assert.equal(data.orders[0].items[0].unitCost,undefined);
+  await handleInventoryAction(db,'receiver',receive());
+  assert.equal((await handleInventoryAction(db,'receiver',{action:'receivingData'})).orders.length,0);
   const stock=await handleInventoryAction(db,'receiver',{action:'stock',productId:'water'});
   assert.equal(stock.layers,undefined);assert.equal(stock.rule,undefined);assert.equal(stock.groups[0].mrpPaise,5000);
   assert.deepEqual(redactFinancial({unitCost:40,sellingPrice:45,mrp:50,items:[{subtotal:10,expiryDate:'2030-01-01'}]}, {permissions:[]}),{items:[{expiryDate:'2030-01-01'}]});
@@ -218,9 +220,9 @@ test('checkout allocates across two batches at one approved price; refund restor
   const db=fixture();db.put('margin_policies/category_milk',{minimum:0});db.put('retail_prices/water',{pricePaise:1500,version:1,history:[]});
   db.put('purchase_orders/po1',{...db.read('purchase_orders/po1'),items:[{productId:'water',orderQty:500,receivedQty:0,unitCost:10}]});
   await handleInventoryAction(db,'receiver',receive('old',5,0,[{quantity:5,mrp:20,mrpConfirmed:true,expiryDate:'2030-01-01'}]));
-  db.put('purchase_orders/po1',{...db.read('purchase_orders/po1'),items:[{...db.read('purchase_orders/po1').items[0],unitCost:12}]});
-  await assert.rejects(handleInventoryAction(db,'receiver',receive('over',10,0,[{quantity:10,mrp:36.01,mrpConfirmed:true,expiryDate:'2030-06-01'}])), /Maximum allowed printed MRP/);
-  await handleInventoryAction(db,'receiver',receive('new',10,0,[{quantity:10,mrp:36,expiryDate:'2030-06-01'}]));
+  db.put('purchase_orders/po2',{...db.read('purchase_orders/po1'),status:'ORDERED',totalReceivedQty:0,items:[{productId:'water',orderQty:500,receivedQty:0,unitCost:12}]});
+  await assert.rejects(handleInventoryAction(db,'receiver',{...receive('over',10,0,[{quantity:10,mrp:36.01,mrpConfirmed:true,expiryDate:'2030-06-01'}]),poId:'po2'}), /Maximum allowed printed MRP/);
+  await handleInventoryAction(db,'receiver',{...receive('new',10,0,[{quantity:10,mrp:36,expiryDate:'2030-06-01'}]),poId:'po2'});
   await handleSalesAction(db,'owner',{action:'openRegister',operationId:'open',openingPaise:50000,registerName:'Counter'});
   const result=await handleSalesAction(db,'owner',{action:'checkout',operationId:'sale',lines:[{productId:'water',quantity:7,expectedPricePaise:1500,unitPricePaise:1500,discountPaise:0}],payment:{cashPaise:10500,cashTenderedPaise:11000}});
   assert.equal(result.sale.totalPaise,10500);assert.deepEqual(result.sale.lines[0].batchAllocations.map(a=>a.quantity),[5,2]);assert.equal(db.read('products/water').stockQuantity,8);
@@ -249,4 +251,34 @@ test('GRN invoice date follows PO creation in store time, independently of recei
   const receipt = db.read('goods_receipts/receiver_dates');
   assert.equal(receipt.invoiceDate, '2025-07-02');
   assert.ok(Number.isFinite(Date.parse(receipt.createdAt)));
+});
+
+test('final receipt closes a 50-unit order, records exceptions and credits only 34', async () => {
+  const db = fixture();
+  db.put('purchase_orders/po1',{...db.read('purchase_orders/po1'),items:[{productId:'water',orderQty:50,receivedQty:0,unitCost:40}]});
+  const request = receive('final',34,4);
+  const line = request.receivedItems[0];
+  line.missingQty = 11;
+  await assert.rejects(handleInventoryAction(db,'receiver',request), /must total/);
+  line.missingQty = 12;
+  line.rejectionReason = ' ';
+  await assert.rejects(handleInventoryAction(db,'receiver',request), /rejection reason/);
+  line.rejectionReason = ' Torn packaging ';
+  const result = await handleInventoryAction(db,'receiver',request);
+  const record = db.read('goods_receipts/' + result.grnId).receivedItems[0];
+  assert.equal(record.rejectionReason, 'Torn packaging');
+  assert.equal(record.missingQty, 12);
+  assert.equal(record.damagedQty, 4);
+  assert.equal(db.read('purchase_orders/po1').status, 'COMPLETED');
+  assert.equal(db.read('products/water').stockQuantity,34);
+  assert.equal(db.read('products/water').incomingQty,450);
+  await assert.rejects(handleInventoryAction(db,'receiver',receive('again')), /not open/);
+});
+
+test('missing-only delivery closes without creating stock', async () => {
+  const db = fixture();
+  await handleInventoryAction(db,'receiver',receive('missing',0,0,[]));
+  assert.equal(db.read('products/water').incomingQty,0);
+  assert.equal(db.read('products/water').stockQuantity,0);
+  assert.equal(db.read('purchase_orders/po1').status,'COMPLETED');
 });

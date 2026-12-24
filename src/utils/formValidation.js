@@ -12,7 +12,8 @@ export function formIssue(container) {
     else if(field.maxLength>0&&field.value.length>field.maxLength)message=`${label} must be ${field.maxLength} characters or fewer.`;
     else if(text&&field.type==='number'){
       const n=Number(text),min=Number(field.dataset?.min ?? field.min ?? 0),max=Number(field.max);
-      if(!Number.isFinite(n)||n<min||(field.max!==''&&n>max))message=`${label} must be between ${min} and ${max}.`;
+      if(!Number.isFinite(n)||(field.max!==''&&n>max))message=`Enter a valid ${label.toLowerCase()}.`;
+      else if(n<min)message=`${label} must be at least ${min}.`;
       else if(field.step==='1'&&!Number(field.dataset?.precision)&&!Number.isInteger(n))message=`${label} must be a whole number.`;
     }
     else if(text&&field.type==='date'&&(!/^\d{4}-\d{2}-\d{2}$/.test(text)||(field.min&&text<field.min)||(field.max&&text>field.max)))message=`${label} must be a valid date between ${field.min} and ${field.max}.`;

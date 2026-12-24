@@ -114,8 +114,9 @@ export default function RegisterSessions() {
         </section>}
         <Form className="border-t border-slate-200 pt-4" onKeyDown={advanceOnEnter} onSubmit={closeRegister}>
           {mismatch && <p id="cash-difference" role="status" className="mb-3 rounded-lg bg-amber-50 px-4 py-3 text-xs text-amber-800">
-            Counted cash is <strong>{money(Math.abs(difference))} {difference > 0 ? 'over' : 'under'}</strong> the expected {money(expectedCash(session))}.
-            {' '}Check cash movements and recount the drawer. If the difference remains, explain it in the closing note before closing.
+            Expected {money(expectedCash(session))}. Counted {money(paise(counted))}.{' '}
+            <strong>{money(Math.abs(difference))} {difference > 0 ? 'over' : 'short'}.</strong>{' '}
+            Recount cash, verify movements or explain the difference.
           </p>}
           <fieldset disabled={task.locked} className="register-fields">
             <label className="text-xs"><span className="field-label">Counted cash (₹)</span><NumberInput ref={countedField} required min="0" step="0.01" value={counted} onChange={e => setCounted(e.target.value)} /></label>

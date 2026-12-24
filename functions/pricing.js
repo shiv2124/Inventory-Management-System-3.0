@@ -1,3 +1,4 @@
+import { receiptProgress } from './receiptProgress.js';
 import {payloadIssue} from './fieldPolicy.js';
 import { purchaseCostIssue, receiptMrpIssue } from './purchaseCost.js';
 import { may, minimumMargin, stockSummary, stockEligibility, marginPercent } from './pricingPolicy.js';
@@ -255,7 +256,7 @@ async function spotPurchase(db, actor, data) {
     seen.add(productId);
     if (costIssue) fail(costIssue);
     const unitCostPaise = cents(item.unitCost);
-    if (!Array.isArray(item.expiryGroups) || !item.expiryGroups.length || item.expiryGroups.length > 100) fail('Enter expiry groups.');
+    if (!Array.isArray(item.expiryGroups) || !item.expiryGroups.length || item.expiryGroups.length > 100) fail('Enter batch details.');
     const groups = item.expiryGroups.map(group => {
       const qty = Number(group.quantity), mrpPaise = cents(group.mrp);
       const mrpIssue = receiptMrpIssue(group.mrp, item.unitCost);
@@ -305,7 +306,7 @@ async function spotPurchase(db, actor, data) {
       orderQty:p.line.quantity,receivedQty:p.line.quantity,damagedQty:0,unitCost:p.line.unitCostPaise/100,subtotal:p.line.quantity*p.line.unitCostPaise/100}));
     const publicItems = items.map(({unitCost,subtotal,...item}) => item);
     const totalQty = items.reduce((s,i)=>s+i.orderQty,0);
-    const po = {id:poId,poNumber,supplierId,supplierName:supplier.data().name,supplierGstin:supplier.data().gstin || '',
+    const po = {id:poId,spotReceiptId:receiptRef.id,poNumber,supplierId,supplierName:supplier.data().name,supplierGstin:supplier.data().gstin || '',
       paymentTerms:'Cash on Delivery',expectedDeliveryDate:invoiceDate,deliveryNotes:'Direct spot purchase',items,receivingItems:publicItems,
       unitCosts:Object.fromEntries(items.map(i=>[i.productId,Math.round(i.unitCost*100)])),totalQty,totalReceivedQty:totalQty,
       totalAmount:items.reduce((s,i)=>s+i.subtotal,0),status:'COMPLETED',createdBy:actor.name || 'Staff',createdByUid:actor.uid,createdAt:now};
@@ -355,16 +356,16 @@ async function receive(db, actor, data) {
     const policyMap = Object.fromEntries(policies.map(p => [p.id, p]));
     const counterRef = db.doc('counters/grn'), counter = await tx.get(counterRef);
     const now = new Date().toISOString(), grnNumber = `GRN-${today().slice(0,4)}-${String((counter.data()?.value || 0) + 1).padStart(5,'0')}`;
+    const progress = validateBusiness(() => receiptProgress(po.items, data.receivedItems));
     const seen = new Set(), prepared = [];
     for (const input of data.receivedItems) {
       const productId = identifier(input.productId), order = po.items.find(i => i.productId === productId);
       if (!order || seen.has(productId)) fail('Invalid or repeated product.'); seen.add(productId);
       if (purchaseCostIssue(order.unitCost)) fail('The PO purchase cost is unavailable or invalid. Ask a purchasing manager to verify the PO before receiving this delivery.');
-      const accepted = Number(input.receivedQty), damaged = Number(input.damagedQty);
-      if (![accepted,damaged].every(q => Number.isSafeInteger(q) && q >= 0) || accepted + damaged > order.orderQty - (order.receivedQty || 0)) fail('Accepted plus damaged quantity exceeds the outstanding quantity.');
+      const accepted = Number(input.receivedQty || 0), damaged = Number(input.damagedQty || 0);
       if (!Array.isArray(input.expiryGroups) || input.expiryGroups.length > accepted) fail('Enter quantity groups for accepted units.');
       const rawGroups = await Promise.all(input.expiryGroups.map(async g => {
-        if (!Number.isSafeInteger(Number(g.quantity)) || Number(g.quantity) <= 0) fail('Each expiry group needs a positive whole quantity.');
+        if (!Number.isSafeInteger(Number(g.quantity)) || Number(g.quantity) <= 0) fail('Each batch needs a positive whole quantity.');
         const mrpIssue = receiptMrpIssue(g.mrp, order.unitCost);
         if (mrpIssue) fail(mrpIssue);
         const mrpPaise = g.mrp === '' || g.mrp == null ? 0 : cents(g.mrp), expiryDate = g.expiryDate || '';
@@ -394,20 +395,27 @@ async function receive(db, actor, data) {
       const summary = stockSummary(nextGroups, nextLayers, price.data()?.pricePaise, rule, today(), (Number(product.data().stockQuantity) || 0)+accepted);
       prepared.push({ productId, input, order, accepted, damaged, productRef, product, batchRef, costRef, nextGroups, nextLayers, allocations, summary, requestRef, request });
     }
-    if (!prepared.some(p => p.accepted || p.damaged)) fail('Enter at least one delivered unit.');
-    const receivedItems = prepared.map(p => ({ productId:p.productId, productName:p.product.data().name, receivedQty:p.accepted, damagedQty:p.damaged, batchAllocations:p.allocations }));
+    const receivedItems = prepared.map(p => ({
+      productId: p.productId, productName: p.product.data().name, receivedQty: p.accepted,
+      damagedQty: p.damaged, missingQty: Number(p.input.missingQty || 0),
+      rejectionReason: p.damaged ? p.input.rejectionReason.trim() : '',
+      batchAllocations: p.allocations
+    }));
     for (const p of prepared) {
+      const outstanding = p.order.orderQty - (p.order.receivedQty || 0);
+      tx.update(p.productRef, {
+        stockQuantity: p.accepted ? p.summary.physical : Number(p.product.data().stockQuantity || 0),
+        incomingQty: Math.max(0, Number(p.product.data().incomingQty || 0) - outstanding), updatedAt: now
+      });
       if (p.accepted) {
         tx.set(p.batchRef, { productId:p.productId, groups:p.nextGroups, updatedAt:now });
         tx.set(p.costRef, { productId:p.productId, layers:p.nextLayers, updatedAt:now });
         tx.set(db.doc(`product_costs/${p.productId}`),{id:p.productId,productId:p.productId,purchasePrice:Number(p.order.unitCost),costPrice:Number(p.order.unitCost),updatedAt:now},{merge:true});
-        tx.update(p.productRef, { stockQuantity:p.summary.physical, incomingQty:Math.max(0,(Number(p.product.data().incomingQty)||0)-p.accepted), updatedAt:now });
         tx.create(db.doc(`stock_movements/${grnRef.id}_${p.productId}`), { productId:p.productId, productName:p.product.data().name, deltaQuantity:p.accepted, balanceAfter:p.summary.physical, type:'PURCHASE_INWARD', referenceId:grnNumber, userId:actor.uid, userName:actor.name || 'Receiving Officer', createdAt:now, batchAllocations:p.allocations });
         if (p.summary.pending && p.request.data()?.status !== 'PENDING') tx.set(p.requestRef, { productId:p.productId, productName:p.product.data().name, status:'PENDING', reason:'RECEIPT_PRICING_REVIEW', updatedAt:now });
       }
     }
-    const items = po.items.map(order => { const p=prepared.find(p=>p.productId===order.productId);return p?{...order,receivedQty:(order.receivedQty||0)+p.accepted,damagedQty:(order.damagedQty||0)+p.damaged}:order; });
-    tx.update(poRef,{items,totalReceivedQty:items.reduce((s,i)=>s+(i.receivedQty||0),0),status:items.every(i=>i.receivedQty>=i.orderQty)?'COMPLETED':'PARTIALLY_RECEIVED',lastReceivedAt:now,lastInvoiceNumber:data.invoiceNumber});
+    tx.update(poRef, { ...progress, lastReceivedAt: now, lastInvoiceNumber: data.invoiceNumber });
     tx.set(counterRef,{value:(counter.data()?.value||0)+1,updatedAt:now});
     tx.create(grnRef,{id:grnRef.id,grnNumber,poId,poNumber:po.poNumber,supplierName:po.supplierName,supplierId:po.supplierId,invoiceNumber:String(data.invoiceNumber).trim(),invoiceDate:storeCalendarDate(po.createdAt),notes:String(data.notes||'').slice(0,1000),receivedItems,totalAcceptedQty:prepared.reduce((s,p)=>s+p.accepted,0),totalDamagedQty:prepared.reduce((s,p)=>s+p.damaged,0),status:'VERIFIED',receivedBy:actor.name || 'Receiving Officer',receivedByUid:actor.uid,createdAt:now});
     return { success:true,grnId:grnRef.id,grnNumber,message:'Delivery recorded. Received stock needs a valid active selling price, MRP and margin before it can be sold.' };

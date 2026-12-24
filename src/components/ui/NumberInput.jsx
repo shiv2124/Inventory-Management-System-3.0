@@ -1,12 +1,11 @@
-import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useId, useRef } from 'react';
 import { acceptsNumericText, spinnerMinimum } from '../../utils/numericInput';
 
 // Native spinner, one visual style, and non-negative input without exponent notation.
-export default function NumberInput({ className = '', step = 1, min = 0, max, precision, wheelStep, allowOverflow = false, reserveErrorSpace = false, hideErrorMessage = false, onValidationError, ref: forwardedRef, onChange, onKeyDown, onPaste, onBeforeInput, value, error, id, 'aria-describedby': describedBy, ...props }) {
+export default function NumberInput({ className = '', step = 1, min = 0, max, precision, wheelStep, reserveErrorSpace = false, hideErrorMessage = false, ref: forwardedRef, onChange, onKeyDown, onPaste, onBeforeInput, value, error, id, 'aria-describedby': describedBy, ...props }) {
   const inputRef = useRef(null);
-  const [entryError,setEntryError]=useState('');
   const upper=max??(precision || String(step).includes('.')?1000000:100000);
-  const message=error||entryError;
+  const message=error;
   useEffect(() => {
     const input=inputRef.current;
     if (!input || !wheelStep) return;
@@ -40,8 +39,11 @@ export default function NumberInput({ className = '', step = 1, min = 0, max, pr
     }}
     onChange={event => {
       if (!acceptsNumericText(event.target.value, places)) { event.currentTarget.value = value ?? ''; return; }
-      if(!allowOverflow && event.target.value!==''&&(!Number.isFinite(Number(event.target.value))||Number(event.target.value)>Number(upper))){const validationMessage=`Maximum allowed value is ${upper}.`;setEntryError(validationMessage);onValidationError?.(validationMessage);event.currentTarget.value=value??'';return;}
-      setEntryError('');
+      const next = event.target.value;
+      if (next !== '' && (!Number.isFinite(Number(next)) || Number(next) > Number(upper))) {
+        event.currentTarget.value = value ?? '';
+        return;
+      }
       onChange?.(event);
     }} />{!hideErrorMessage && (message || reserveErrorSpace) && <p id={message ? controlId + '-error' : undefined} className={message ? 'field-error' : 'field-error field-error-placeholder'} role={message ? 'alert' : undefined} aria-hidden={!message || undefined}>{message || '\u00a0'}</p>}</>;
 }

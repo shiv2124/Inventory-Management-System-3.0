@@ -3,12 +3,12 @@ import CustomSelect from '../common/CustomSelect';
 export default function ProductMultiSelect({ inputRef, label, products, selectedIds, onToggle, onDone, disabled, incoming }) {
   const options = products.map(product => ({
     value: product.id,
+    selectionName: product.name,
     label: [product.name, product.sku, product.barcode, product.brand, product.categoryName].filter(Boolean).join(' · '),
     product,
   }));
   return <CustomSelect ref={inputRef} multiple searchable disabled={disabled}
     ariaLabel={label} placeholder="Search products by name, SKU or barcode..."
-    selectionLabel={selectedIds.length + ' products selected'}
     options={options} value={selectedIds} onSelectAndNext={onDone}
     onChange={(_, changedId) => onToggle(products.find(product => product.id === changedId))}
     renderOption={({ product }) => {

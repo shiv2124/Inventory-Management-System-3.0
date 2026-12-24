@@ -5,6 +5,7 @@ export const emptyReceiptGroup = () => ({ quantity:'', mrp:'', expiryDate:'' });
 export function receiptItemsForValidation(items) {
   return items.map(item => {
     const line = { ...item, expiryGroups: Number(item.receivedQty) > 0 ? item.expiryGroups : [] };
+    line.rejectionReason = Number(item.damagedQty) > 0 ? (item.rejectionReason || '').trim() : '';
     delete line.lastQuantityField;
     delete line.lastBatchIndex;
     return line;

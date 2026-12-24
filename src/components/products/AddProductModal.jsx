@@ -375,7 +375,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
                 {/* Category Select */}
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="font-semibold text-slate-700">Category *</label>
+                    <label className="font-semibold text-slate-700">Category <span className="text-rose-500">*</span></label>
                     {canEditDetails && canCreateCategory && (
                       <button
                         type="button"

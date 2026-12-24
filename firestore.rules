@@ -688,7 +688,7 @@ service cloud.firestore {
     function isValidPO(data, poId) {
       return hasRequiredFields(['poNumber', 'supplierId', 'items', 'status']) &&
              hasOnlyAllowedFields([
-               'id', 'poNumber', 'prId', 'prNumber', 'supplierId', 'supplierName',
+               'id', 'spotReceiptId', 'poNumber', 'prId', 'prNumber', 'supplierId', 'supplierName',
                'supplierGstin', 'paymentTerms', 'expectedDeliveryDate', 'deliveryNotes',
                'approvedBy', 'approvedByUid', 'approvedAt', 'approvalNote',
                'items', 'totalQty', 'totalAmount', 'totalReceivedQty', 'status',
@@ -1544,13 +1544,22 @@ service cloud.firestore {
       allow write: if storeAccess(storeId) && (false);
     }
 
+    function validSpotPO(data, id) {
+      let receipt = getAfter(/databases/$(database)/documents/stores/$(myStoreId())/goods_receipts/$(data.spotReceiptId)).data;
+      return can('spot_purchase') && can('products_view_cost') && can('mrp_record')
+        && isValidPO(data,id) && id == 'spot_' + data.spotReceiptId
+        && data.createdByUid == request.auth.uid && data.status == 'COMPLETED'
+        && data.poNumber.matches('SPOT-.*') && data.get('prId',null) == null
+        && receipt.poId == id && receipt.receivedByUid == request.auth.uid
+        && receipt.supplierId == data.supplierId && receipt.totalAcceptedQty == data.totalQty;
+    }
     match /stores/{storeId}/purchase_orders/{poId} {
       allow read: if storeAccess(storeId) && (isOwner() || (can('products_view_cost') && hasAnyPerm(['purchases_view','po_create','po_approve','grn_create','grn_verify','pricing_approve','margin_exceptions','margin_view'])));
-      allow create: if storeAccess(storeId) && ((isOwner() || can('po_create')) && isValidPO(request.resource.data, poId)
+      allow create: if storeAccess(storeId) && (validSpotPO(request.resource.data,poId) || ((isOwner() || can('po_create')) && isValidPO(request.resource.data, poId)
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.status in ['PENDING_APPROVAL','ORDERED']
         && (request.resource.data.status != 'ORDERED' || can('po_approve'))
-        && validPOLink(request.resource.data, poId));
+        && validPOLink(request.resource.data, poId)));
       allow update: if storeAccess(storeId) && (isOwner() || (can('po_approve') && resource.data.createdByUid != request.auth.uid
         && resource.data.status in ['PENDING_APPROVAL','CHANGES_REQUESTED']
         && request.resource.data.status in ['ORDERED','REJECTED','CANCELLED']
@@ -1583,13 +1592,17 @@ service cloud.firestore {
     }
 
     match /stores/{storeId}/goods_receipts/{grnId} {
-      allow read: if storeAccess(storeId) && (isOwner() || hasAnyPerm(['grn_view','grn_create','grn_verify','purchases_view']));
-      allow create: if storeAccess(storeId) && ((isOwner() || (can('grn_create') && can('mrp_record'))) && isValidGRN(request.resource.data, grnId)
+      allow read: if storeAccess(storeId) && ((can('spot_purchase') && validOwnId(grnId)) || isOwner() || hasAnyPerm(['grn_view','grn_create','grn_verify','purchases_view']));
+      allow create: if storeAccess(storeId) && ((can('spot_purchase') && can('mrp_record')
+        && isValidGRN(request.resource.data,grnId) && request.resource.data.receivedByUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/purchase_orders/$(request.resource.data.poId)).data.spotReceiptId == grnId
+        && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/purchase_orders/$(request.resource.data.poId)).data.status == 'COMPLETED')
+        || ((isOwner() || (can('grn_create') && can('mrp_record'))) && isValidGRN(request.resource.data, grnId)
         && request.resource.data.receivedByUid == request.auth.uid && request.resource.data.status == 'VERIFIED'
         && get(/databases/$(database)/documents/stores/$(myStoreId())/purchase_orders/$(request.resource.data.poId)).data.unitCosts is map
         && !get(/databases/$(database)/documents/stores/$(myStoreId())/purchase_orders/$(request.resource.data.poId)).data.unitCosts.values().hasAny([0, '0', '', null, false])
         && get(/databases/$(database)/documents/stores/$(myStoreId())/purchase_order_receiving/$(request.resource.data.poId)).data.status in ['ORDERED','PARTIALLY_RECEIVED']
-        && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/purchase_order_receiving/$(request.resource.data.poId)).data.lastReceiptId == grnId);
+        && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/purchase_order_receiving/$(request.resource.data.poId)).data.lastReceiptId == grnId));
       allow update: if storeAccess(storeId) && (false);
 
       allow delete: if storeAccess(storeId) && (isOwner());
@@ -1670,7 +1683,7 @@ service cloud.firestore {
       let key = operation.get('id', '_');
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stockQuantity','incomingQty','updatedAt','lastStockOperation'])
         && request.resource.data.stockQuantity >= 0 && (
-          (operation.get('type','') == 'GRN' && can('grn_create')
+          (operation.get('type','') == 'GRN' && hasAnyPerm(['grn_create','spot_purchase'])
             && !exists(/databases/$(database)/documents/stores/$(myStoreId())/goods_receipts/$(key))
             && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/goods_receipts/$(key)).data.receivedByUid == request.auth.uid
             && request.resource.data.stockQuantity == resource.data.stockQuantity + getAfter(/databases/$(database)/documents/stores/$(myStoreId())/goods_receipts/$(key)).data.quantityByProduct[id])
@@ -1685,15 +1698,8 @@ service cloud.firestore {
             && request.resource.data.stockQuantity == resource.data.stockQuantity + getAfter(/databases/$(database)/documents/stores/$(myStoreId())/sales_refunds/$(key)).data.restockByProduct.get(id,0))
         );
     }
-    function stockDelta(id, operation) {
-      let key = operation.get('id','_');
-      return operation.get('type','') == 'GRN' ? getAfter(/databases/$(database)/documents/stores/$(myStoreId())/goods_receipts/$(key)).data.quantityByProduct[id]
-        : operation.get('type','') == 'SALE' ? -saleLineFor(key,id).quantityMilli / 1000
-        : getAfter(/databases/$(database)/documents/stores/$(myStoreId())/sales_refunds/$(key)).data.restockByProduct.get(id,0);
-    }
-    function validStockQuantity(id) {
+    function validStockQuantity(id, before) {
       let d=request.resource.data;
-      let before=resource == null ? 0 : resource.data.get('quantity',0);
       let key=d.lastOperation.id;
       return d.productId == id && d.quantity is number && d.quantity >= 0
         && d.lastOperation.type in ['GRN','SALE','RETURN']
@@ -1705,12 +1711,14 @@ service cloud.firestore {
             && (existsAfter(saleItemPath(key,id))
               || getAfter(/databases/$(database)/documents/stores/$(myStoreId())/sales/$(key)).data.productIds.size() == 1))
           || (d.lastOperation.type == 'RETURN' && !exists(/databases/$(database)/documents/stores/$(myStoreId())/sales_refunds/$(key)) && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/sales_refunds/$(key)).data.cashierUid == request.auth.uid))
-        && d.quantity == before + stockDelta(id,d.lastOperation)
-        && ((d.lastOperation.type == 'GRN' && can('grn_create')) || d.lastOperation.type == 'SALE' || (d.lastOperation.type == 'RETURN' && can('sales_returns')));
+        && ((d.lastOperation.type == 'SALE' && d.quantity == before - saleLineFor(key,id).quantityMilli / 1000)
+          || (d.lastOperation.type == 'GRN' && d.quantity == before + getAfter(/databases/$(database)/documents/stores/$(myStoreId())/goods_receipts/$(key)).data.quantityByProduct[id])
+          || (d.lastOperation.type == 'RETURN' && d.quantity == before + getAfter(/databases/$(database)/documents/stores/$(myStoreId())/sales_refunds/$(key)).data.restockByProduct.get(id,0)))
+        && ((d.lastOperation.type == 'GRN' && hasAnyPerm(['grn_create','spot_purchase'])) || d.lastOperation.type == 'SALE' || (d.lastOperation.type == 'RETURN' && can('sales_returns')));
     }
     match /stores/{storeId}/purchase_order_receiving/{id} {
       allow read: if storeAccess(storeId) && (isOwner() || hasAnyPerm(['purchases_view','po_create','po_approve','pr_view','pr_create','pr_approve','grn_view','grn_create','grn_verify']));
-      allow create: if storeAccess(storeId) && ((isOwner() || can('po_create')) && request.resource.data.items == getAfter(/databases/$(database)/documents/stores/$(myStoreId())/purchase_orders/$(id)).data.receivingItems
+      allow create: if storeAccess(storeId) && ((isOwner() || can('po_create') || can('spot_purchase')) && request.resource.data.items == getAfter(/databases/$(database)/documents/stores/$(myStoreId())/purchase_orders/$(id)).data.receivingItems
         && request.resource.data.status == getAfter(/databases/$(database)/documents/stores/$(myStoreId())/purchase_orders/$(id)).data.status);
       allow update: if storeAccess(storeId) && (isOwner() || (can('po_approve') && request.resource.data.status == getAfter(/databases/$(database)/documents/stores/$(myStoreId())/purchase_orders/$(id)).data.status
         && request.resource.data.items == getAfter(/databases/$(database)/documents/stores/$(myStoreId())/purchase_orders/$(id)).data.receivingItems)
@@ -1724,22 +1732,29 @@ service cloud.firestore {
     }
     match /stores/{storeId}/batch_stock/{id} {
       allow read: if storeAccess(storeId) && (canViewStock());
-      allow create,update: if (request.resource.data.get('lastOperation',{}).type == 'SALE'
-        ? storePosAccess(storeId,['pos_billing']) : storeAccess(storeId))
-        && validStockQuantity(id) && request.resource.data.keys().hasOnly(['productId','groups','quantity','lastOperation','updatedAt']);
+      allow create: if storeAccess(storeId) && request.resource.data.lastOperation.type != 'SALE'
+        && validStockQuantity(id,0) && request.resource.data.keys().hasOnly(['productId','groups','quantity','lastOperation','updatedAt']);
+      allow update: if ((request.resource.data.lastOperation.type == 'SALE' && storePosAccess(storeId,['pos_billing']))
+          || (request.resource.data.lastOperation.type != 'SALE' && storeAccess(storeId)))
+        && validStockQuantity(id,resource.data.get('quantity',0)) && request.resource.data.keys().hasOnly(['productId','groups','quantity','lastOperation','updatedAt']);
       allow delete: if storeAccess(storeId) && (false);
     }
     match /stores/{storeId}/receipt_stock/{id} {
       allow read: if storeAccess(storeId) && (canViewStock());
-      allow create,update: if (request.resource.data.get('lastOperation',{}).type == 'SALE'
-        ? storePosAccess(storeId,['pos_billing']) : storeAccess(storeId))
-        && validStockQuantity(id) && request.resource.data.keys().hasOnly(['productId','layers','quantity','lastOperation','updatedAt']);
+      allow create: if storeAccess(storeId) && request.resource.data.lastOperation.type != 'SALE'
+        && validStockQuantity(id,0) && request.resource.data.keys().hasOnly(['productId','layers','quantity','lastOperation','updatedAt']);
+      allow update: if ((request.resource.data.lastOperation.type == 'SALE' && storePosAccess(storeId,['pos_billing']))
+          || (request.resource.data.lastOperation.type != 'SALE' && storeAccess(storeId)))
+        && validStockQuantity(id,resource.data.get('quantity',0))
+        && (request.resource.data.lastOperation.type != 'SALE'
+          || validRemainingAllocations(id,saleLineFor(request.resource.data.lastOperation.id,id)))
+        && request.resource.data.keys().hasOnly(['productId','layers','quantity','lastOperation','updatedAt']);
       allow delete: if storeAccess(storeId) && (false);
     }
     match /stores/{storeId}/batch_labels/{id} {
       allow read: if storeAccess(storeId) && (can('mrp_view'));
-      allow create: if storeAccess(storeId) && ((can('grn_create') && can('mrp_record')) && request.resource.data.productId == id);
-      allow update: if storeAccess(storeId) && ((can('grn_create') && can('mrp_record')) && request.resource.data.productId == id
+      allow create: if storeAccess(storeId) && ((hasAnyPerm(['grn_create','spot_purchase']) && can('mrp_record')) && request.resource.data.productId == id);
+      allow update: if storeAccess(storeId) && ((hasAnyPerm(['grn_create','spot_purchase']) && can('mrp_record')) && request.resource.data.productId == id
         && request.resource.data.groups.diff(resource.data.groups).changedKeys().size() == 0
         && request.resource.data.groups.diff(resource.data.groups).removedKeys().size() == 0);
       allow delete: if storeAccess(storeId) && (false);
@@ -1804,12 +1819,12 @@ service cloud.firestore {
     }
     match /stores/{storeId}/grn_mrp/{id} {
       allow read: if storeAccess(storeId) && (can('mrp_view'));
-      allow create: if storeAccess(storeId) && (can('grn_create') && can('mrp_record') && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/goods_receipts/$(id)).data.receivedByUid == request.auth.uid);
+      allow create: if storeAccess(storeId) && (hasAnyPerm(['grn_create','spot_purchase']) && can('mrp_record') && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/goods_receipts/$(id)).data.receivedByUid == request.auth.uid);
       allow update,delete: if storeAccess(storeId) && (false);
     }
     match /stores/{storeId}/receipt_pricing_requests/{id} {
       allow read: if storeAccess(storeId) && (canViewStock());
-      allow create,update: if storeAccess(storeId) && ((can('grn_create') && request.resource.data.status == 'PENDING') || pricingAuthority() || can('margin_exceptions'));
+      allow create,update: if storeAccess(storeId) && ((hasAnyPerm(['grn_create','spot_purchase']) && request.resource.data.status == 'PENDING') || pricingAuthority() || can('margin_exceptions'));
       allow delete: if storeAccess(storeId) && (false);
     }
     match /stores/{storeId}/margin_policies/{id} {
@@ -1892,22 +1907,36 @@ service cloud.firestore {
         && guardLayerAt(request.resource.data,request.resource.data.changedProductId,2) && guardLayerAt(request.resource.data,request.resource.data.changedProductId,3));
       allow delete: if storeAccess(storeId) && (false);
     }
-    function validAllocation(productId,a,line,guard) {
+    function validAllocation(a,guard,now,amount,qty) {
       let approval=guard.layers[a.layerId];
       return a.quantity is number && a.quantity > 0 && approval.status == 'READY' && approval.batchId == a.batchId
         && approval.priceVersion == guard.priceVersion && approval.epoch == guard.epoch
-        && request.time.toMillis() <= approval.expiresAt
+        && now <= approval.expiresAt
         && !approval.get('exception', false)
-        && line.totalPaise*1000 >= approval.minimumSalePricePaise*line.quantityMilli;
+        && amount >= approval.minimumSalePricePaise*qty;
     }
-    function allocationAt(line,i,guard) { return i >= line.batchAllocations.size() || validAllocation(line.productId,line.batchAllocations[i],line,guard); }
-    function allocationQty(line,i) { return i >= line.batchAllocations.size() ? 0 : line.batchAllocations[i].quantity; }
+    // Reuse the list and count across the bounded batch checks.
     function validSaleAllocationLine(id,line,guard) {
+      let entries = line.batchAllocations;
+      let count = entries.size();
+      let now = request.time.toMillis();
+      let amount = line.totalPaise * 1000;
+      let qty = line.quantityMilli;
       return guard.epoch == get(/databases/$(database)/documents/stores/$(myStoreId())/margin_policy_versions/__epoch).data.version
-        && line.batchAllocations.size() > 0 && line.batchAllocations.size() <= 8
-        && (allocationQty(line,0)+allocationQty(line,1)+allocationQty(line,2)+allocationQty(line,3)+allocationQty(line,4)+allocationQty(line,5)+allocationQty(line,6)+allocationQty(line,7))*1000 == line.quantityMilli
-        && allocationAt(line,0,guard) && allocationAt(line,1,guard) && allocationAt(line,2,guard) && allocationAt(line,3,guard)
-        && allocationAt(line,4,guard) && allocationAt(line,5,guard) && allocationAt(line,6,guard) && allocationAt(line,7,guard);
+        && count > 0 && count <= 8
+        && validAllocation(entries[0],guard,now,amount,qty)
+        && (count <= 1 || validAllocation(entries[1],guard,now,amount,qty))
+        && (count <= 2 || validAllocation(entries[2],guard,now,amount,qty))
+        && (count <= 3 || validAllocation(entries[3],guard,now,amount,qty))
+        && (entries[0].quantity
+          + (count > 1 ? entries[1].quantity : 0)
+          + (count > 2 ? entries[2].quantity : 0)
+          + (count > 3 ? entries[3].quantity : 0)
+          + (count > 4 ? entries[4].quantity : 0)
+          + (count > 5 ? entries[5].quantity : 0)
+          + (count > 6 ? entries[6].quantity : 0)
+          + (count > 7 ? entries[7].quantity : 0)
+        ) * 1000 == line.quantityMilli;
     }
     function validSaleLine(line,guard) {
       return line.quantityMilli is int && line.quantityMilli > 0 && line.unitPricePaise is int && line.unitPricePaise >= 0
@@ -1916,18 +1945,36 @@ service cloud.firestore {
         && line.grossPaise == math.floor((line.unitPricePaise * line.quantityMilli + 500) / 1000)
         && line.totalPaise == line.grossPaise-line.discountPaise && line.totalPaise >= 0;
     }
-    // Validate each line once, at the authoritative sale write. Receipt stock
-    // independently checks the atomic stock delta and operation id; repeating
-    // all price and allocation checks on every stock projection exhausted CEL's
-    // expression budget for cashier batches despite valid permissions.
+    // Every sale requires an atomic receipt_stock update. Check batches
+    // 5–8 there to keep each document below the rules expression limit.
+    function validRemainingAllocations(id,line) {
+      return line.batchAllocations.size() <= 4 || validAllocationTail(line,saleGuard(id));
+    }
+    function validAllocationTail(line,guard) {
+      let entries = line.batchAllocations;
+      let count = entries.size();
+      let now = request.time.toMillis();
+      let amount = line.totalPaise * 1000;
+      let qty = line.quantityMilli;
+      return (count <= 4 || validAllocation(entries[4],guard,now,amount,qty))
+        && (count <= 5 || validAllocation(entries[5],guard,now,amount,qty))
+        && (count <= 6 || validAllocation(entries[6],guard,now,amount,qty))
+        && (count <= 7 || validAllocation(entries[7],guard,now,amount,qty));
+    }
+    function receiptUpdatedForSale(productId,saleId) {
+      let path = /databases/$(database)/documents/stores/$(myStoreId())/receipt_stock/$(productId);
+      return get(path).data.get('lastOperation',{}).get('id','') != saleId
+        && getAfter(path).data.lastOperation == {'type':'SALE','id':saleId};
+    }
     function validSaleProductLine(d,productId) {
       let line=d.line;
+      let sale=getAfter(/databases/$(database)/documents/stores/$(myStoreId())/sales/$(d.saleId)).data;
       let guard=saleGuard(productId);
       return d.productId == productId
-        && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/sales/$(d.saleId)).data.productIds.hasAny([productId])
-        && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/sales/$(d.saleId)).data.cashierUid == request.auth.uid
-        && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/sales/$(d.saleId)).data.lineByProduct[productId] == line
-        && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/receipt_stock/$(productId)).data.lastOperation.id == d.saleId
+        && sale.productIds.hasAny([productId])
+        && sale.cashierUid == request.auth.uid
+        && sale.lineByProduct[productId] == line
+        && receiptUpdatedForSale(productId,d.saleId)
         && validSaleLine(line,guard)
         && validSaleAllocationLine(productId,line,guard);
     }
@@ -1935,7 +1982,7 @@ service cloud.firestore {
       let line=d.lineByProduct[productId];
       let guard=saleGuard(productId);
       return line.productId == productId
-        && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/receipt_stock/$(productId)).data.lastOperation.id == d.id
+        && receiptUpdatedForSale(productId,d.id)
         && validSaleLine(line,guard)
         && validSaleAllocationLine(productId,line,guard);
     }

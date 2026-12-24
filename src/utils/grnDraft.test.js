@@ -5,8 +5,8 @@ import { emptyReceiptGroup, receiptItemsForValidation } from './grnDraft.js';
 import { grnEntryIssue, grnLineIssues, spotLineIssues } from './grnValidation.js';
 
 test('a visible default MRP/expiry row does not fabricate stock or block damaged-only receiving',()=>{
-  const items=[{productId:'a',remainingQty:30,receivedQty:0,damagedQty:2,expiryGroups:[emptyReceiptGroup()]},
-    {productId:'b',remainingQty:30,receivedQty:0,damagedQty:0,expiryGroups:[emptyReceiptGroup()]}];
+  const items=[{productId:'a',remainingQty:30,receivedQty:0,damagedQty:2,missingQty:28,rejectionReason:"Leak",expiryGroups:[emptyReceiptGroup()]},
+    {productId:'b',remainingQty:30,receivedQty:0,damagedQty:0,missingQty:30,expiryGroups:[emptyReceiptGroup()]}];
   const normalized=receiptItemsForValidation(items);
   assert.deepEqual(normalized.map(item=>item.expiryGroups),[[],[]]);
   assert.equal(items[0].expiryGroups.length,1);
@@ -14,7 +14,7 @@ test('a visible default MRP/expiry row does not fabricate stock or block damaged
 });
 
 test('accepted stock still requires MRP and an exact split despite the new default row',()=>{
-  const item={productId:'a',remainingQty:30,receivedQty:10,damagedQty:0,expiryGroups:[{quantity:10,mrp:'',expiryDate:''}]};
+  const item={productId:'a',remainingQty:10,receivedQty:10,damagedQty:0,expiryGroups:[{quantity:10,mrp:'',expiryDate:''}]};
   const validate=()=>grnEntryIssue({invoiceNumber:'INV-1',invoiceDate:'2026-12-09',receivedItems:receiptItemsForValidation([item])});
   assert.match(validate().message,/MRP/);
   item.expiryGroups[0].mrp=32;assert.equal(validate(),null);
@@ -23,7 +23,7 @@ test('accepted stock still requires MRP and an exact split despite the new defau
 
 const row = { productId: 'butter', remainingQty: 30, receivedQty: 15, damagedQty: 0, unitCost: 78,
   expiryGroups: [{quantity: 15, mrp: 95, expiryDate: '2099-01-01'}] };
-const check = changes => grnEntryIssue({invoiceNumber: 'INV', invoiceDate: '2026-12-23', receivedItems: [{...row, ...changes}]});
+const check = changes => grnEntryIssue({invoiceNumber: 'INV', invoiceDate: '2026-12-23', receivedItems: [{...row, missingQty: changes.damagedQty ? 0 : 15, ...changes}]});
 
 test('overflow marks only the edited quantity and clears at the outstanding limit', () => {
   assert.equal(check({receivedQty: 45}).field, 'receivedQty');
@@ -32,7 +32,7 @@ test('overflow marks only the edited quantity and clears at the outstanding limi
     const changes = {damagedQty: 16, lastQuantityField: field};
     assert.deepEqual(grnLineIssues({...row, ...changes}).map(i => i.field), [field]);
     assert.equal(check(changes).field, field);
-    assert.equal(check({...changes, damagedQty: 15}), null);
+    assert.equal(check({...changes, damagedQty: 15, rejectionReason:"Broken"}), null);
   }
 });
 
@@ -47,7 +47,7 @@ test('batch quantity, MRP and typed expiry errors target the exact row', () => {
   assert.equal(validate({mrp: 234}), null);
   assert.equal(validate({expiryDate: '2000-01-01'}).control, 'expiryGroupDate-0');
   assert.equal(validate({expiryDate: ''}).control, 'expiryGroupDate-0');
-  assert.equal(check({receivedQty: 0, damagedQty: 5, expiryGroups: [emptyReceiptGroup()]}), null);
+  assert.equal(check({receivedQty: 0, damagedQty: 5, missingQty:25,rejectionReason:"Broken", expiryGroups: [emptyReceiptGroup()]}), null);
   assert.deepEqual(grnLineIssues(row, '2099-01-01'), []);
   assert.match(grnLineIssues(row, '2099-01-02')[0].message, /past/);
 });

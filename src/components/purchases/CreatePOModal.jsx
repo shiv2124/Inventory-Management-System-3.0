@@ -353,7 +353,7 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
             {supplierIssue && <p role="status" className="p-3 rounded-lg border border-amber-200 bg-amber-50 text-amber-800">{supplierIssue}</p>}
             {!linkedPR && <div className="flex items-center justify-between">
               <label className="font-bold text-slate-800 text-xs">
-                Add Items to Order * ({orderItems.length} added)
+                Add Items to Order <span className="text-rose-500">*</span> ({orderItems.length} added)
               </label>
               <span className="text-[11px] text-slate-400">
                 Search product catalog by name, barcode, or SKU
@@ -408,7 +408,6 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
                             
                             onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); costRefs.current[item.productId]?.focus(); } }}
                             min="1" required
-                            max={linkedPR ? remainingPR.find(line => line.productId === item.productId)?.remaining || 0 : undefined}
                             value={item.orderQty}
                             readOnly={!!linkedPR}
                             aria-label={linkedPR ? `${item.productName}: fixed PR quantity` : `${item.productName}: order quantity`}

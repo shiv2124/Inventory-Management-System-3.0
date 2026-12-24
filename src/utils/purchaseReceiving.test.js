@@ -5,7 +5,7 @@ import { grnEntryIssue } from './grnValidation.js';
 import { receiptProgress } from './receiptProgress.js';
 import { prQuantityIssue } from './prQuantity.js';
 
-const line = { productId: 'rice', receivedQty: 2, damagedQty: 0, remainingQty: 10, batchNumber: 'B-1', expiryDate: '' };
+const line = { productId: 'rice', receivedQty: 10, damagedQty: 0, remainingQty: 10, batchNumber: 'B-1', expiryDate: '' };
 const entry = { invoiceNumber: 'INV-1', invoiceDate: '2026-12-07', receivedItems: [line] };
 test('PO defaults keep missing or zero costs blank rather than estimating them from selling price', () => {
   assert.equal(purchaseUnitCost({ purchasePrice: 50, costPrice: 45, sellingPrice: 90 }), 50);
@@ -27,12 +27,12 @@ test('missing invoice number and invalid invoice date target the appropriate cus
   assert.equal(grnEntryIssue({ ...entry, invoiceDate: '2026-02-30' }).field, 'invoiceDate');
 });
 test('over-receipt targets the product and batch number entry is no longer required', () => {
-  assert.deepEqual(grnEntryIssue({ ...entry, receivedItems: [{ ...line, receivedQty: 11 }] }), { field: 'receivedQty', productId: 'rice', message: 'Accepted plus damaged quantity cannot exceed 10 outstanding units.' });
+  assert.deepEqual(grnEntryIssue({ ...entry, receivedItems: [{ ...line, receivedQty: 11 }] }), { field: 'receivedQty', productId: 'rice', message: 'Accepted, rejected and missing quantities must total 10 units. Entered 11.' });
   assert.equal(grnEntryIssue({ ...entry, receivedItems: [{ ...line, batchNumber: '' }] }), null);
 });
 test('valid accepted delivery and damaged-only delivery validate without native browser constraints', () => {
   assert.equal(grnEntryIssue(entry), null);
-  assert.equal(grnEntryIssue({ ...entry, receivedItems: [{ ...line, receivedQty: 0, damagedQty: 2, batchNumber: '' }] }), null);
+  assert.equal(grnEntryIssue({ ...entry, receivedItems: [{ ...line, receivedQty: 0, damagedQty: 10, rejectionReason: 'Broken', batchNumber: '' }] }), null);
   assert.equal(grnEntryIssue({ ...entry, receivedItems: [{ ...line, receivedQty: 0 }] }).field, 'receivedQty');
 });
 test('invalid whole quantities and malformed expiry dates produce custom errors', () => {
@@ -47,28 +47,26 @@ test('PR quantity rejects blank and zero at submission while accepting replaceme
   assert.equal(prQuantityIssue([{ requestedQty: '24' }]), null);
 });
 
-test('partial delivery needs no shortage justification and leaves the balance for a later receipt', () => {
-  const firstReceipt = { ...line, receivedQty: 20, remainingQty: 30 };
-  assert.equal(grnEntryIssue({ ...entry, notes: '', receivedItems: [firstReceipt] }), null);
-  const poItems = [{ productId: 'rice', productName: 'Rice', orderQty: 30, receivedQty: 0, unitCost: 55 }];
-  const first = receiptProgress(poItems, [firstReceipt]);
-  assert.equal(first.status, 'PARTIALLY_RECEIVED');
-  assert.equal(first.items[0].orderQty - first.items[0].receivedQty, 10);
-  assert.equal(first.totalReceivedQty, 20);
-  assert.equal(poItems[0].receivedQty, 0);
-  const second = receiptProgress(first.items, [{ ...line, receivedQty: 10 }]);
-  assert.equal(second.status, 'COMPLETED');
-  assert.equal(second.totalReceivedQty, 30);
-  assert.equal(second.items[0].unitCost, 55);
+test('all outstanding units must be accounted for per product before closing', () => {
+  const item = { ...line, receivedQty: 34, remainingQty: 50, damagedQty: 4, missingQty: 12 };
+  const check = changes => grnEntryIssue({...entry, receivedItems: [{...item, ...changes}]});
+  assert.equal(check({missingQty: 11}).field, 'missingQty');
+  assert.equal(check({missingQty: 12.5}).field, 'missingQty');
+  assert.equal(check({rejectionReason: '  '}).field, 'rejectionReason');
+  assert.equal(check({rejectionReason: 'Broken seals'}), null);
+  assert.equal(check({damagedQty: '', missingQty: 16}), null);
+  assert.equal(check({receivedQty: 0, damagedQty: 0, missingQty: 50}), null);
+  assert.throws(() => receiptProgress([{productId:'rice',orderQty:50},{productId:'oil',orderQty:1}],
+    [{...item, rejectionReason:'Broken'}]), /every outstanding/);
 });
 
 test('receipts reject stale over-receipts and duplicate lines; damage does not credit stock', () => {
   const items = [{ productId: 'rice', productName: 'Rice', orderQty: 30, receivedQty: 20 }];
-  assert.throws(() => receiptProgress(items, [{ ...line, receivedQty: 11 }]), /exceeds the outstanding/);
+  assert.throws(() => receiptProgress(items, [{ ...line, receivedQty: 11 }]), /must total/);
   assert.throws(() => receiptProgress(items, [line, line]), /repeated product/);
   assert.throws(() => receiptProgress(items, [{ ...line, productId: 'unknown' }]), /Invalid/);
-  const progress = receiptProgress(items, [{ ...line, receivedQty: 0, damagedQty: 3 }]);
+  const progress = receiptProgress(items, [{ ...line, receivedQty: 0, damagedQty: 3, missingQty: 7, rejectionReason: "Broken" }]);
   assert.equal(progress.totalReceivedQty, 20);
   assert.equal(progress.items[0].damagedQty, 3);
-  assert.equal(progress.status, 'PARTIALLY_RECEIVED');
+  assert.equal(progress.status, 'COMPLETED');
 });

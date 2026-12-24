@@ -266,7 +266,7 @@ export default function DirectInwardModal({ isOpen, onClose }) {
 
           {/* Item Search */}
           <div className="space-y-1">
-            <label className="font-bold text-slate-800">Add Items to Direct Inward *</label>
+            <label className="font-bold text-slate-800">Add Items to Direct Inward <span className="text-rose-500">*</span></label>
             <div className="relative">
               <ProductMultiSelect inputRef={searchRef} label="Search supplier products"
                 disabled={!supplierId || isSubmitting} products={availableProducts}
@@ -306,12 +306,12 @@ export default function DirectInwardModal({ isOpen, onClose }) {
 
                       <div className="flex flex-wrap items-start gap-3">
                         <label className="grn-quantity-field">
-                          <span className="block font-semibold text-emerald-800">Inward qty *</span>
+                          <span className="block font-semibold text-emerald-800">Inward qty <span className="text-rose-500">*</span></span>
                           <NumberInput
                             min="1"
                             required
                             disabled={isSubmitting}
-                            hideErrorMessage allowOverflow data-control="quantity"
+                            hideErrorMessage data-control="quantity"
                             value={item.quantity}
                             onChange={e => handleItemChange(item.productId, 'quantity', e.target.value)}
                             className="text-center font-bold"
@@ -319,13 +319,13 @@ export default function DirectInwardModal({ isOpen, onClose }) {
                           />
                         </label>
                         <label className="grn-quantity-field">
-                          <span className="block font-semibold text-slate-700">Unit cost (₹) *</span>
+                          <span className="block font-semibold text-slate-700">Unit cost (₹) <span className="text-rose-500">*</span></span>
                           <NumberInput
                             min="0.01"
                             required
                             step="0.01"
                             disabled={isSubmitting}
-                            hideErrorMessage allowOverflow data-control="unitCost"
+                            hideErrorMessage data-control="unitCost"
                             value={item.unitCost}
                             onChange={e => handleItemChange(item.productId, 'unitCost', e.target.value)}
                             className="text-center font-semibold"
@@ -347,14 +347,15 @@ export default function DirectInwardModal({ isOpen, onClose }) {
                     </div>
 
                     <div className="px-4 py-2 border-t border-slate-100 bg-slate-50/50 space-y-1.5">
+                      <h4 className="text-xs font-semibold text-slate-800">Batch details</h4>
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
                           <thead>
                             <tr className="text-[10px] uppercase tracking-wide text-slate-500">
                               <th className="py-1.5 pr-2 w-8 font-medium">#</th>
-                              <th className="py-1.5 px-2 w-28 font-medium">Quantity *</th>
-                              <th className="py-1.5 px-2 w-28 font-medium">Printed MRP (₹) *</th>
-                              <th className="py-1.5 px-2 font-medium">Expiry date *</th>
+                              <th className="py-1.5 px-2 w-28 font-medium">Batch qty <span className="text-rose-500">*</span></th>
+                              <th className="py-1.5 px-2 w-28 font-medium">Printed MRP (₹) <span className="text-rose-500">*</span></th>
+                              <th className="py-1.5 px-2 font-medium">Expiry date <span className="text-rose-500">*</span></th>
                               <th className="w-10"><span className="sr-only">Remove</span></th>
                             </tr>
                           </thead>
@@ -367,7 +368,7 @@ export default function DirectInwardModal({ isOpen, onClose }) {
                                     aria-label={`Batch ${index + 1} quantity for ${item.productName}`}
                                     min="1"
                                     required
-                                    hideErrorMessage allowOverflow data-control={`expiryGroupQuantity-${index}`}
+                                    hideErrorMessage data-control={`expiryGroupQuantity-${index}`}
                                     disabled={isSubmitting || qty <= 0}
                                     value={group.quantity}
                                     onChange={e => changeExpiry(item.productId, index, 'quantity', e.target.value)}
@@ -381,7 +382,7 @@ export default function DirectInwardModal({ isOpen, onClose }) {
                                     required
                                     step="0.01"
                                     disabled={isSubmitting || qty <= 0}
-                                    hideErrorMessage allowOverflow data-control={`expiryGroupMrp-${index}`}
+                                    hideErrorMessage data-control={`expiryGroupMrp-${index}`}
                                     max={grnMrpMaximum(item.unitCost) || undefined}
                                     value={group.mrp ?? ''}
                                     onChange={e => changeExpiry(item.productId, index, 'mrp', e.target.value)}
@@ -416,7 +417,7 @@ export default function DirectInwardModal({ isOpen, onClose }) {
                       </div>
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
                         <Button variant="secondary" size="small" disabled={isSubmitting || !canAddGroup} onClick={() => addExpiryGroup(item)}>
-                          <Icon name="plus" /> Add another row
+                          <Icon name="plus" /> Add another batch
                         </Button>
                         <p className="text-[11px] text-slate-500">Split inward units when printed MRP or expiry differs.</p>
                       </div>

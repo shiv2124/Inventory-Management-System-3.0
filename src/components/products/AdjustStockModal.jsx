@@ -159,7 +159,7 @@ export default function AdjustStockModal({ isOpen, onClose, product = null, onSa
         {/* Form */}
         <Form noValidate onSubmit={handleSubmit} className="modal-entry-form -mx-6 pt-4 space-y-4 text-xs">
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">Select Product *</label>
+            <label className="block font-semibold text-slate-700 mb-1">Select Product <span className="text-rose-500">*</span></label>
             <CustomSelect ref={productSearchRef} searchable menuPlacement="floating"
               ariaLabel="Select product" placeholder="Search product by name, SKU or barcode..."
               disabled={isSubmitting} value={selectedProductId}
@@ -227,7 +227,7 @@ export default function AdjustStockModal({ isOpen, onClose, product = null, onSa
           {/* Quantity Input */}
           <div>
             <label className="block font-semibold text-slate-700 mb-1">
-              Quantity to {adjustmentType === 'ADD' ? 'Add' : 'Deduct'} ({unitLabel}) *
+              Quantity to {adjustmentType === 'ADD' ? 'Add' : 'Deduct'} ({unitLabel}) <span className="text-rose-500">*</span>
             </label>
             <NumberInput step={fractional ? 0.001 : 1} precision={fractional ? 3 : 0} min={fractional ? 0.001 : 1} max={100000}
               ref={qtyRef}

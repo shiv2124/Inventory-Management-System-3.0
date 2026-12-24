@@ -203,7 +203,7 @@ export default function CreatePRModal({ isOpen, onClose, onSaved, prefillProduct
 
           {/* Search Catalog */}
           <div className="relative">
-            <label className="block font-bold text-slate-800 mb-1">Add Items to Requisition *</label>
+            <label className="block font-bold text-slate-800 mb-1">Add Items to Requisition <span className="text-rose-500">*</span></label>
             <ProductMultiSelect inputRef={searchRef} label="Search products to add to requisition"
               products={products.filter(p => p.status !== 'ARCHIVED')} incoming={getIncomingQtyForProduct}
               selectedIds={prItems.map(item => item.productId)}

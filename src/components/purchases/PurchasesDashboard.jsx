@@ -160,7 +160,7 @@ export default function PurchasesDashboard({ viewMode = 'ORDERS' }) {
   const historyList=usePaginatedList(verifiedGRNs.filter(grn => matchesDetails(grnSearch, grn.grnNumber, grn.poNumber,
     grn.supplierName, grn.invoiceNumber, grn.invoiceDate, grn.createdAt, grn.status, grn.receivedBy, grn.verifiedBy,
     grn.notes, grn.totalAcceptedQty, grn.totalDamagedQty, (grn.receivedItems || []).map(item => [
-      item.productName, item.sku, item.barcode, item.receivedQty, item.damagedQty,
+      item.productName, item.sku, item.barcode, item.receivedQty, item.damagedQty, item.missingQty, item.rejectionReason,
       (item.batchAllocations || []).map(batch => [batch.batchNumber, batch.expiryDate, can('mrp_view') ? batch.mrp : null])
     ]))),{resetKey:grnSearch,sortOptions:[{value:'newest',label:'Newest first',field:'createdAt',type:'date',direction:'desc'}]});
 
@@ -183,7 +183,7 @@ export default function PurchasesDashboard({ viewMode = 'ORDERS' }) {
     INWARD: {
       icon: "truck",
       title: 'Goods Inward (GRN)',
-      subtitle: 'Record physical truck deliveries, flag damaged items, and verify entries to credit stock.'
+      subtitle: 'Record physical truck deliveries, record rejected items, and verify entries to credit stock.'
     }
   }[viewMode] || {
     icon: "cart",
@@ -584,7 +584,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
                     <th >GRN #</th>
                     <th >PO & Invoice</th>
                     <th >Supplier</th>
-                    <th >Accepted / Damaged</th>
+                    <th >Accepted / Rejected / Missing</th>
                     <th >Status & Recorded by</th>
                   </tr>
                 </thead>
@@ -599,7 +599,10 @@ onChange={e => setSearchQuery(e.target.value)}  />
                       <td >
                         <span className="text-slate-700 font-semibold">+{g.totalAcceptedQty}</span>
                         {g.totalDamagedQty > 0 && (
-                          <span className="text-rose-600 font-bold ml-2">({g.totalDamagedQty} dmg)</span>
+                          <span className="text-rose-600 font-bold ml-2">({g.totalDamagedQty} rejected)</span>
+                        )}
+                        {g.receivedItems?.some(item => item.missingQty > 0) && (
+                          <span className="text-amber-700 font-bold ml-2">({g.receivedItems.reduce((sum, item) => sum + Number(item.missingQty || 0), 0)} missing)</span>
                         )}
                       </td>
                       <td >

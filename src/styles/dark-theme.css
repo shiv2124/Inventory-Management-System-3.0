@@ -233,3 +233,31 @@
   background-color: var(--raised-color);
   border-color: var(--border-color);
 }
+
+/* Translucent light utilities need opaque surfaces on dark panels. */
+:root[data-theme="dark"] :is(
+  .bg-slate-50\/30, .bg-slate-50\/40, .bg-slate-50\/50, .bg-slate-50\/60,
+  .bg-slate-50\/70, .bg-slate-50\/75
+) {
+  background-color: var(--surface-color);
+}
+
+:root[data-theme="dark"] :is(
+  .bg-slate-100\/70, .bg-slate-200\/60, .bg-slate-200\/80,
+  .bg-blue-50\/30, .bg-blue-50\/50, .bg-blue-50\/60, .bg-blue-50\/70, .bg-blue-50\/80
+) {
+  background-color: var(--raised-color);
+  color: var(--text-color);
+}
+
+:root[data-theme="dark"] :is(
+  .border-blue-200\/60, .border-slate-200\/60, .border-slate-200\/70,
+  .border-slate-200\/80, .border-slate-200\/90, .border-slate-300\/80
+) {
+  border-color: var(--border-color);
+}
+
+:root[data-theme="dark"] .dropdown-option:not(:disabled):is(:hover, .dropdown-option-highlighted) {
+  background-color: var(--primary-color);
+  color: white;
+}

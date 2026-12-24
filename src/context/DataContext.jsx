@@ -1,4 +1,3 @@
-import { getFunctions, httpsCallable } from 'firebase/functions';
 import {reserveRoleInBatch} from '../services/roleIntegrity';
 import {payloadIssue, entityIssue} from '../../functions/fieldPolicy';
 import { projectAvailability, joinReceivingOrders, joinReceiptMRP } from '../services/liveInventory';
@@ -1722,9 +1721,7 @@ export function DataProvider({ children }) {
 
   async function directSpotPurchase(spotData) {
     try {
-      const call = httpsCallable(getFunctions(auth.app, 'asia-south1'), 'inventoryAction');
-      const result = await call({ ...spotData, action: 'spotPurchase', operationId: spotData.operationId || crypto.randomUUID() });
-      return result.data;
+      return await inventoryAction({ ...spotData, action: 'spotPurchase', operationId: spotData.operationId || crypto.randomUUID() });
     } catch (error) {
       return { success: false, message: error.message || 'Spot purchase failed.' };
     }

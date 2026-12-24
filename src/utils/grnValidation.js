@@ -1,3 +1,4 @@
+import { receiptIssue } from '../../functions/receiptProgress.js';
 import { localDateInputMinimum } from './purchaseDeliveryDate.js';
 import { receiptMrpIssue, purchaseCostIssue } from '../../functions/purchaseCost.js';
 function validDate(value) {
@@ -13,20 +14,13 @@ export function grnLineIssues(item, today = localDateInputMinimum(), submitting 
     if (control !== field) issue.control = control;
     issues.push(issue);
   };
-  const accepted = Number(item.receivedQty), damaged = Number(item.damagedQty);
-  for (const field of ['receivedQty', 'damagedQty']) {
-    const qty = Number(item[field]);
-    if (!Number.isSafeInteger(qty) || qty < 0) add(field, 'Enter a whole quantity of zero or more.');
-  }
-  const limit = Number(item.remainingQty);
-  if (accepted + damaged > limit) {
-    const field = accepted > limit ? 'receivedQty' : damaged > limit ? 'damagedQty' : item.lastQuantityField || 'receivedQty';
-    add(field, `Accepted plus damaged quantity cannot exceed ${limit} outstanding units.`);
-  }
+  const accepted = Number(item.receivedQty);
+  const issue = receiptIssue(item, item.remainingQty, submitting);
+  if (issue) add(issue.field, item.productName ? item.productName + ': ' + issue.message : issue.message);
   if (item.expiryGroups === undefined || !accepted) return issues;
   const groups = item.expiryGroups;
   if (!Array.isArray(groups)) {
-    add('expiryGroups', 'Enter valid expiry groups.');
+    add('expiryGroups', 'Enter valid batch details.');
     return issues;
   }
   const total = groups.reduce((sum, group) => sum + Number(group.quantity), 0);
@@ -35,12 +29,12 @@ export function grnLineIssues(item, today = localDateInputMinimum(), submitting 
   groups.forEach((group, index) => {
     const batch = (name, message) => add('expiryGroups', message, `expiryGroup${name}-${index}`);
     if ((submitting || group.quantity !== '') && (!Number.isSafeInteger(Number(group.quantity)) || Number(group.quantity) <= 0)) {
-      batch('Quantity', 'Each expiry group must contain a positive whole quantity.');
+      batch('Quantity', 'Each batch must contain a positive whole quantity.');
     } else if (total > accepted && index === overflowIndex) {
       batch('Quantity', `Batch quantities cannot exceed the accepted quantity of ${accepted}.`);
     }
     if (submitting || group.mrp !== '') {
-      if ('mrp' in group && !(Number(group.mrp) > 0)) batch('Mrp', 'Enter the printed MRP for every accepted group.');
+      if ('mrp' in group && !(Number(group.mrp) > 0)) batch('Mrp', 'Enter the printed MRP for every accepted batch.');
       else if (item.unitCost != null) {
         const message = receiptMrpIssue(group.mrp, item.unitCost);
         if (message) batch('Mrp', message);
@@ -67,7 +61,7 @@ export function grnEntryIssue({ invoiceNumber, invoiceDate, receivedItems = [] }
     if (issue) return issue;
     if (item.expiryDate && !validDate(item.expiryDate)) return { field: 'expiryDate', productId: item.productId, message: 'Enter a valid expiry date.' };
   }
-  if (!receivedItems.some(item => Number(item.receivedQty) > 0 || Number(item.damagedQty) > 0)) return { field: 'receivedQty', productId: receivedItems[0]?.productId, message: 'Enter at least one accepted or damaged unit.' };
+  if (!receivedItems.some(item => Number(item.receivedQty) > 0 || Number(item.damagedQty) > 0 || Number(item.missingQty) > 0)) return { field: 'receivedQty', productId: receivedItems[0]?.productId, message: 'Enter accepted, rejected or missing quantities.' };
   return null;
 }
 

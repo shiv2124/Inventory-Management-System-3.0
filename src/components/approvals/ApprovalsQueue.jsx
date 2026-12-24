@@ -392,10 +392,12 @@ function ApprovalActions({ request, issue, processingId, isRejecting, reason, re
   const busy = Boolean(processingId);
   if (isRejecting) return <div className="flex flex-wrap items-center gap-2">
     <div>
-      <input maxLength={250} ref={inputRef} aria-label="Reason for rejection" placeholder="Reason for rejection *" value={reason}
+      <label className="block text-xs">Reason for rejection <span className="text-rose-500">*</span>
+      <input maxLength={250} ref={inputRef} aria-label="Reason for rejection" aria-required="true" value={reason}
         disabled={busy} onChange={event => onReasonChange(event.target.value.slice(0,250))}
         onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); confirmRef.current?.focus(); } }}
-        className={'w-52 max-w-full border rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-rose-500 ' + (reasonError ? 'border-rose-500 bg-rose-50' : 'border-slate-300 bg-slate-50')} />
+        className={'block w-52 max-w-full border rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-rose-500 ' + (reasonError ? 'border-rose-500 bg-rose-50' : 'border-slate-300 bg-slate-50')} />
+      </label>
       {reasonError && <p role="alert" className="text-[10px] text-rose-700 mt-1">A rejection reason is required.</p>}
     </div>
     <Button ref={confirmRef} type="button" disabled={busy} onClick={onReject} variant="destructive" size="small">{processingId === request.id ? 'Rejecting...' : 'Confirm Reject'}</Button>

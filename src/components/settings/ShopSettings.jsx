@@ -71,7 +71,7 @@ function ShopForm({ shop, saveShop, loadError }) {
       <div className="grid sm:grid-cols-2 gap-5">
         {FIELDS.map(([key, label, type, maxLength]) => (
           <label key={key} className="block text-xs font-medium text-slate-700">
-            {label}{['name', 'phone', 'gstin'].includes(key) ? ' *' : ''}
+            {label}{['name', 'phone', 'gstin'].includes(key) && <span className="text-rose-500"> *</span>}
             <Input
               ref={element => { fieldRefs.current[key] = element; }}
               name={key}

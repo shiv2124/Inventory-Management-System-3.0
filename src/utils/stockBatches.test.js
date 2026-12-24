@@ -6,16 +6,16 @@ import { receiptProgress } from './receiptProgress.js';
 import { purchasePriceIssue } from './productPricing.js';
 
 const prices = { unitCost: 18, mrp: 20, sellingPrice: 20 };
-const line = { productId: 'water', receivedQty: 480, damagedQty: 20, remainingQty: 500,
+const line = { productId: 'water', receivedQty: 480, damagedQty: 20, rejectionReason: "Broken", remainingQty: 500,
   expiryGroups: [{ quantity: 80, expiryDate: '2027-06-01' }, { quantity: 50, expiryDate: '2027-07-01' },
     { quantity: 70, expiryDate: '2027-08-01' }, { quantity: 280, expiryDate: '2027-09-01' }] };
 const entry = receivedItems => ({ invoiceNumber: 'INV-1', invoiceDate: '2026-12-08', receivedItems });
 
-test('480 accepted expiry units plus 20 damaged pass; damage remains outstanding for replacement', () => {
+test('480 accepted expiry units plus 20 damaged pass; the PO closes without crediting rejected units', () => {
   assert.equal(grnEntryIssue(entry([line])), null);
   const progress = receiptProgress([{ productId: 'water', orderQty: 500, receivedQty: 0 }], [line]);
   assert.equal(progress.totalReceivedQty, 480);
-  assert.equal(progress.status, 'PARTIALLY_RECEIVED');
+  assert.equal(progress.status, 'COMPLETED');
   assert.equal(progress.items[0].damagedQty, 20);
 });
 
@@ -29,7 +29,7 @@ test('mismatching expiry totals, empty allocations, invalid quantities and inval
 });
 
 test('damaged-only entry creates no accepted allocation; no-expiry products remain supported', () => {
-  assert.equal(grnEntryIssue(entry([{ ...line, receivedQty: 0, expiryGroups: [] }])), null);
+  assert.equal(grnEntryIssue(entry([{ ...line, receivedQty: 0, damagedQty: 500, expiryGroups: [] }])), null);
   assert.equal(grnEntryIssue(entry([{ ...line, expiryGroups: [{ quantity: 480, expiryDate: '' }] }])), null);
 });
 

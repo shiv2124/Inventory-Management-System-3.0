@@ -5,6 +5,7 @@ import Icon from '../ui/Icon';
 import ModalCloseButton from '../ui/ModalCloseButton';
 import Button from '../ui/Button';
 import Select from '../ui/Select';
+import CustomSelect from '../common/CustomSelect';
 import ModalPortal from '../ui/ModalPortal';
 import Input from '../ui/Input';
 // src/components/purchases/AddSupplierModal.jsx
@@ -24,7 +25,6 @@ const DEFAULT_PAYMENT_TERMS = [
   { value: 'Net 60 Days', label: 'Net 60 Days Credit' },
   { value: 'Advance Payment', label: '100% Advance Payment' }
 ];
-const CUSTOM_TERM_SENTINEL = '__CUSTOM_CREDIT_TERM__';
 
 const CODES_BY_LENGTH = [...COUNTRY_PHONE_CODES].sort((a, b) => b.code.length - a.code.length);
 
@@ -130,7 +130,6 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
   const emailRef = useRef(null);
   const gstinRef = useRef(null);
   const paymentTermsRef = useRef(null);
-  const customTermsInputRef = useRef(null);
   const addressRef = useRef(null);
   const productsRef = useRef(null);
   const submitBtnRef = useRef(null);
@@ -160,9 +159,6 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
   const [formData, setFormData] = useState(() => ({ ...initialSupplier(supplierToEdit), productIds: supplierProductIds(supplierToEdit) }));
 
   // Scoped only to the currently open supplier form — never pollutes future suppliers!
-  const [sessionCustomTerm, setSessionCustomTerm] = useState(() => { const term = supplierToEdit?.paymentTerms || 'Net 15 Days'; return DEFAULT_PAYMENT_TERMS.some(t => t.value === term) ? '' : term; });
-  const [isAddingCustomTerm, setIsAddingCustomTerm] = useState(false);
-  const [customTermDraft, setCustomTermDraft] = useState('');
 
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -183,33 +179,13 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
     }
   }
 
-  function applyCustomTerm(moveToAddress = true) {
-    const trimmed = customTermDraft.trim();
-    if (!trimmed) {
-      setIsAddingCustomTerm(false);
-      setCustomTermDraft('');
-      return;
-    }
-    setSessionCustomTerm(trimmed);
-    setFormData(prev => ({ ...prev, paymentTerms: trimmed }));
-    setIsAddingCustomTerm(false);
-    setCustomTermDraft('');
-    if (moveToAddress) {
-      setTimeout(() => addressRef.current?.focus(), 0);
-    }
+  function setPaymentTerms(value) {
+    setFormData(prev => ({ ...prev, paymentTerms: value }));
   }
 
-  function handlePaymentTermsChange(e) {
-    const val = e.target.value;
-    if (val === CUSTOM_TERM_SENTINEL) {
-      setIsAddingCustomTerm(true);
-      setCustomTermDraft(sessionCustomTerm || '');
-      setTimeout(() => customTermsInputRef.current?.focus(), 0);
-      return;
-    }
-    setIsAddingCustomTerm(false);
-    setFormData(prev => ({ ...prev, paymentTerms: val }));
-  }
+  const paymentTermOptions = DEFAULT_PAYMENT_TERMS.some(term => term.value === formData.paymentTerms)
+    ? DEFAULT_PAYMENT_TERMS
+    : [...DEFAULT_PAYMENT_TERMS, { value: formData.paymentTerms, label: formData.paymentTerms }];
 
   function handleAddressKeyDown(e) {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -356,7 +332,7 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
                 Company / Distributor Name <span className="text-rose-500">*</span>
               </label>
               <Input maxLength={100}
-                ref={nameRef}
+                ref={nameRef} required aria-label="Company / Distributor Name"
                 type="text"
                 autoFocus
                 placeholder="e.g. Nestle India Distributors Ltd"
@@ -371,7 +347,7 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
                 Contact Person Name
               </label>
               <Input maxLength={60}
-                ref={contactRef}
+                ref={contactRef} required={!supplierToEdit} aria-label="Contact person name"
                 type="text"
                 placeholder="e.g. Rajesh Sharma (Area Sales Mgr)"
                 value={formData.contactPerson}
@@ -386,7 +362,7 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-slate-700 font-semibold mb-1">
-                Phone Number / Mobile{' '}
+                Phone Number / Mobile{!supplierToEdit && <span className="text-rose-500"> *</span>}{' '}
                 <span className="text-[10px] font-normal text-slate-400">
                   ({selectedCountry.min === selectedCountry.max ? `${selectedCountry.max}` : `${selectedCountry.min}–${selectedCountry.max}`} digits)
                 </span>
@@ -408,7 +384,7 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
                   }}
                 />
                 <input
-                  ref={phoneRef}
+                  ref={phoneRef} required={!supplierToEdit} aria-label="Mobile number"
                   type="tel"
                   inputMode="numeric"
                   maxLength={selectedCountry.max}
@@ -450,7 +426,7 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
                 GSTIN / Tax ID (15 Characters)
               </label>
               <Input
-                ref={gstinRef}
+                ref={gstinRef} required={!supplierToEdit} aria-label="GSTIN"
                 type="text"
                 maxLength={15}
                 placeholder="e.g. 24AAACN1234F1Z5"
@@ -468,51 +444,23 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
               <label className="block text-slate-700 font-semibold mb-1">
                 Payment & Credit Terms
               </label>
-              <Select
+              <CustomSelect
                 ref={paymentTermsRef}
-                value={isAddingCustomTerm ? CUSTOM_TERM_SENTINEL : formData.paymentTerms}
-                onChange={handlePaymentTermsChange}
-                onSelectAndNext={value => { if (value !== CUSTOM_TERM_SENTINEL) addressRef.current?.focus(); }}
-                className="form-select w-full"
-              >
-                {DEFAULT_PAYMENT_TERMS.map(term => (
-                  <option key={term.value} value={term.value}>{term.label}</option>
-                ))}
-                {sessionCustomTerm && (
-                  <option value={sessionCustomTerm}>{sessionCustomTerm} (Custom)</option>
-                )}
-                <option value={CUSTOM_TERM_SENTINEL}>+ Custom Credit Terms</option>
-              </Select>
-
-              {isAddingCustomTerm && (
-                <div className="mt-2 flex items-center gap-1.5">
-                  <Input maxLength={60}
-                    ref={customTermsInputRef}
-                    type="text"
-                    placeholder="e.g. Net 45 Days or 50% Advance"
-                    value={customTermDraft}
-                    onChange={e => setCustomTermDraft(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        applyCustomTerm(true);
-                      } else if (e.key === 'Escape') {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setIsAddingCustomTerm(false);
-                      }
-                    }}
-                    className="flex-1 border-blue-400 bg-blue-50/30"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => applyCustomTerm(true)}
-                    className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px] cursor-pointer"
-                  >
-                    Set
-                  </button>
-                </div>
-              )}
+                searchable
+                searchMaxLength={60}
+                ariaLabel="Payment & Credit Terms"
+                placeholder="Search or enter credit terms"
+                options={paymentTermOptions}
+                value={formData.paymentTerms}
+                onChange={setPaymentTerms}
+                onSelectAndNext={() => addressRef.current?.focus()}
+                createLabel="Use credit terms"
+                createWhenNoMatch
+                onCreateCustom={value => {
+                  setPaymentTerms(value);
+                  addressRef.current?.focus();
+                }}
+              />
             </div>
           </div>
 

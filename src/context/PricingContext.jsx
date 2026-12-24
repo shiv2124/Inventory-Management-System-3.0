@@ -18,7 +18,10 @@ export async function inventoryAction(values) {
     // Keep application permission messages specific (for example, which role
     // permission is missing). Firestore's generic denial still gets a useful
     // explanation without masking other actionable errors.
-    const message = error.code === 'permission-denied' && error.message === 'Missing or insufficient permissions.'
+    const disconnected = error.code === 'unavailable' || /client is offline/i.test(error.message || '');
+    const message = disconnected
+      ? 'Could not confirm this operation with Firebase. Your entered values are kept. Check your connection and retry. If this continues, refresh the page after noting your entries.'
+      : error.code === 'permission-denied' && error.message === 'Missing or insufficient permissions.'
       ? 'Firestore denied this operation. Check the role permissions and published rules.'
       : error.message || 'Inventory operation failed.';
     throw new Error(message, { cause: error });

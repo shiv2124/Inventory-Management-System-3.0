@@ -21,7 +21,10 @@ export function createSparkGateway(db,getUid){
     if(data.action==='dispatchStatus')return {record:{status:'UNAVAILABLE'}};
     const user=await getDoc(doc(db,'users',uid));if(!user.exists())deny('Staff profile is missing.');
     const profile=user.data(),role=await getDoc(doc(db,'roles',profile.roleId));
-    const permissions=role.data()?.permissions||[],can=p=>profile.roleId==='role_admin'||permissions.includes(p);
+    const permissions=role.data()?.permissions||[];
+    // Match the legacy cashier prerequisites in sales.js and Firestore rules.
+    const can=p=>profile.roleId==='role_admin'||permissions.includes(p)
+      || (permissions.includes('pos_billing')&&['products_view','selling_price_view','mrp_view'].includes(p));
     const action=data.action,cache=new Map(),scopedCollections=new Map(),transactionReads=new WeakMap(),documents=new Map([
       [`users/${uid}`,{...profile,id:uid}],
       [`roles/${profile.roleId}`,role.exists()?{...role.data(),id:role.id}:undefined],
@@ -135,6 +138,7 @@ export function createSparkGateway(db,getUid){
       const sale=action==='checkout'?writes.find(w=>w.path.startsWith('sales/')&&w.value?.id)?.value:null;
       if(sale){
         for(const line of sale.lines||[]){
+          if(line.batchAllocations.length>8)throw Object.assign(new Error(`This quantity of ${line.productName||line.productId} spans more than 8 batches. Reduce the quantity and bill the remainder separately.`),{code:'failed-precondition'});
           for(const allocation of line.batchAllocations||[]){
           const guard=checkoutGuards.get(line.productId),approval=guard?.layers?.[allocation.layerId];
           if(!guard||!approval||approval.status!=='READY'||approval.batchId!==allocation.batchId||approval.priceVersion!==guard.priceVersion||approval.epoch!==guard.epoch||Date.now()>approval.expiresAt||line.totalPaise*1000<approval.minimumSalePricePaise*line.quantityMilli){
@@ -192,14 +196,20 @@ export function createSparkGateway(db,getUid){
           native.set(doc(db,'spark_sale_guards',shard),{products:next,changedProductId:id,changedLayerIds:[]});
         }
         if(name==='goods_receipts'){
-          const groups={};for(const line of value.receivedItems||[])for(const group of line.batchAllocations||[])groups[group.batchId]={mrp:group.mrp,...(group.batchNumber?{batchNumber:group.batchNumber}: {})};
+          const groups={};for(const line of value.receivedItems||[])for(const group of line.batchAllocations||[]){
+            const labelWrite=writes.find(w=>w.path===`batch_labels/${line.productId}`)?.value?.groups?.[group.batchId];
+            const stockWrite=writes.find(w=>w.path===`batch_stock/${line.productId}`)?.value?.groups?.[group.batchId];
+            const mrp=group.mrp ?? (labelWrite?.mrpPaise != null ? labelWrite.mrpPaise/100 : stockWrite?.mrpPaise != null ? stockWrite.mrpPaise/100 : undefined);
+            groups[group.batchId]={...(mrp != null ? {mrp} : {}),...(group.batchNumber || labelWrite?.batchNumber ? {batchNumber:group.batchNumber || labelWrite.batchNumber} : {})};
+          }
           const batchCredits=Object.fromEntries((value.receivedItems||[]).map(i=>[i.productId,i.receivedQty]));
           native.set(doc(db,'grn_mrp',id),{groups});value={...publicRecord(value),quantityByProduct:batchCredits,batchCredits};
         }
         if(name==='stock_movements')value=publicRecord(value);
         if(name==='purchase_requisitions')value=publicRecord(value);
         if(name==='sales'&&value?.lines){
-          for(const line of value.lines)native.set(doc(db,'sale_items',`${id}_${line.productId}`),{saleId:id,productId:line.productId,line});
+          // Refunds update the bill totals, never its immutable checkout proofs.
+          if(action==='checkout')for(const line of value.lines)native.set(doc(db,'sale_items',`${id}_${line.productId}`),{saleId:id,productId:line.productId,line});
           value={...value,lineByProduct:Object.fromEntries(value.lines.map(line=>[line.productId,line])),productIds:value.lines.map(line=>line.productId)};
         }
         if(name==='sales_refunds')value={...value,restockByProduct:Object.fromEntries(value.lines.filter(line=>line.restock).map(line=>[line.productId,line.quantityMilli/1000]))};
@@ -264,7 +274,7 @@ export function createSparkGateway(db,getUid){
         }catch(error){summaries.push(`${productNames.get(productId)}: pricing pending (${error.message})`);}
       }
       const accepted=Number(result.totalAcceptedQty)||Number(data.receivedItems?.reduce((sum,line)=>sum+(Number(line.receivedQty)||0),0))||0;
-      result.message=`${result.grnNumber||'GRN'} recorded. ${accepted} accepted units added. ${summaries.length?summaries.join(' '):'Received stock needs a selling price and pricing review before sale.'}`;
+      result.message=`${result.grnNumber||'GRN'} recorded. ${accepted} accepted units added. ${summaries.length?summaries.join(' '):!accepted?'No stock was added.':'Received stock needs a selling price and pricing review before sale.'}`;
     }
     if(action==='stock'&&result.layers&&can('margin_view')){
       const product=await productFor(data.productId),policies=Object.fromEntries((await list('margin_policies')).map(p=>[p.id,p])),price=await read(`retail_prices/${data.productId}`),groups=await read(`batch_stock/${data.productId}`);
@@ -287,8 +297,10 @@ async function approveStock({db,uid,can,data,list,policyVersionMap,categories}){
   const ids=data.action==='allowMargin'?[data.layerId]:Array.isArray(data.layerIds)&&data.layerIds.length?data.layerIds.filter(key=>initial.layers[key]?.quantity>0):Object.keys(initial.layers).filter(key=>initial.layers[key].quantity>0);
   let result={success:true,message:'No received stock needs review.',pendingUnits:0};
   let pendingTotal=0;
-  for(let start=0;start<ids.length;start+=4){
-    const selected=ids.slice(start,start+4);
+  // Limit each approval write to stay within Firestore's rule evaluation budget.
+  const approvalBatchSize=1;
+  for(let start=0;start<ids.length;start+=approvalBatchSize){
+    const selected=ids.slice(start,start+approvalBatchSize);
     result=await runTransaction(db,async tx=>{
       const product=(await tx.get(doc(db,'products',id))).data(),price=(await tx.get(doc(db,'retail_prices',id))).data(),batches=(await tx.get(doc(db,'batch_stock',id))).data(),labels=(await tx.get(doc(db,'batch_labels',id))).data(),record=(await tx.get(doc(db,'receipt_stock',id))).data(),oldApproval=(await tx.get(doc(db,'stock_approvals',id))).data(),guard=(await tx.get(doc(db,'spark_sale_guards',guardShard(id)))).data()||{products:{}};
       if(!price?.pricePaise||!record)throw new Error('Set the selling price and receive stock before reviewing pricing.');
