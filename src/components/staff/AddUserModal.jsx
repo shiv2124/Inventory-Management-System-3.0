@@ -202,12 +202,6 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole, onSaved}
             </div>
           )}
 
-          {/* Notice Banner based on who is creating the user */}
-          {!isAdmin && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] leading-relaxed">{"\n              "}<Icon name="info" />{" "}<strong>Manager Notice:</strong> Since you are not a Super Admin, this staff account will be sent to the Store Owner for approval before they are allowed to log in.
-            </div>
-          )}
-
           {/* Full Name */}
           <div>
             <label className="block text-slate-700 mb-1 font-semibold">

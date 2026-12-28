@@ -181,16 +181,6 @@ export default function StaffRoles({ viewMode = 'USERS', onOpenAddUser, onOpenAd
           )}
         </>} />
 
-      {/* Manager Notice Banner */}
-      {!isAdmin && (
-        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-2">
-          <span><Icon name="info" /></span>
-          <span>
-            <strong>Store Manager View:</strong> Accounts or role changes you submit will be reviewed and activated by the Store Owner.
-          </span>
-        </div>
-      )}
-
       {actionError && (
         <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-semibold flex items-center justify-between">
           <span><Icon name="alert" />{" "}{actionError}</span>

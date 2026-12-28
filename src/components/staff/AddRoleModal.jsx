@@ -397,12 +397,6 @@ export default function AddRoleModal({ isOpen, onClose, roleToEdit = null, onSuc
             </div>
           )}
 
-          {/* Manager Notice */}
-          {!isAdmin && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] leading-relaxed">{"\n              "}<Icon name="info" />{" "}<strong>Manager Notice:</strong> Financial and administrative permissions are restricted. Any role modifications will be queued for Super Admin approval before going live.
-            </div>
-          )}
-
           {/* Role Name & Description */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
