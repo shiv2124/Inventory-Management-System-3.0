@@ -10,7 +10,8 @@ import CustomSelect from '../common/CustomSelect';
 import ModalPortal from '../ui/ModalPortal';
 import Input from '../ui/Input';
 // src/components/purchases/AddSupplierModal.jsx
-import { useState, useEffect, useRef, useId } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useId } from 'react';
+import { createPortal } from 'react-dom';
 import { useData } from '../../context/DataContext';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import { COUNTRY_PHONE_CODES } from '../../data/countryPhoneCodes';
@@ -43,10 +44,25 @@ function parseStoredPhone(rawPhone) {
   return { iso: 'IN', countryCode: '+91', digits: digitsOnly };
 }
 
+function makeRoomForCountryMenu(field) {
+  let scroller = field?.parentElement;
+  while (scroller && scroller !== document.body) {
+    if (/(auto|scroll)/.test(window.getComputedStyle(scroller).overflowY) &&
+        scroller.scrollHeight > scroller.clientHeight) break;
+    scroller = scroller.parentElement;
+  }
+  if (field && scroller && scroller !== document.body) {
+    const bounds = scroller.getBoundingClientRect();
+    const available = Math.min(bounds.bottom, window.innerHeight) - field.getBoundingClientRect().bottom;
+    if (available < 244) scroller.scrollTop += 244 - available;
+  }
+}
+
 export function CountryCodePicker({ selectedCountry, onSelect, inputRef, disabled = false, className = '' }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(0);
+  const [menuStyle, setMenuStyle] = useState(null);
   const wrapper = useRef(null), list = useRef(null);
   const listId = useId();
   const q = query.toLowerCase().trim();
@@ -77,21 +93,38 @@ export function CountryCodePicker({ selectedCountry, onSelect, inputRef, disable
   }
   useEffect(() => {
     if (!open) return;
-    function outside(event) { if (!wrapper.current?.contains(event.target)) { setOpen(false); setQuery(''); setHighlight(0); } }
+    function outside(event) { if (!wrapper.current?.contains(event.target) && !list.current?.contains(event.target)) { setOpen(false); setQuery(''); setHighlight(0); } }
     document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
   }, [open]);
-  useEffect(() => {
-    if (open && list.current) {
-      const option = list.current.children[active];
-      if (option) list.current.scrollTop = Math.max(0, option.offsetTop - list.current.clientHeight + option.offsetHeight);
-      const form = wrapper.current?.closest('form');
-      if (form) {
-        const overflow = list.current.getBoundingClientRect().bottom - form.getBoundingClientRect().bottom;
-        if (overflow > 0) form.scrollTop += overflow + 8;
-      }
+  useLayoutEffect(() => {
+    if (!open) return;
+    // Make room below the field in its scrolling page or dialog before placing the menu.
+    makeRoomForCountryMenu(wrapper.current);
+    function position() {
+      const rect = wrapper.current?.getBoundingClientRect();
+      if (!rect) return;
+      const below = window.innerHeight - rect.bottom - 12;
+      const width = Math.min(280, window.innerWidth - 24);
+      const next = { position: 'fixed', zIndex: 110, width, left: Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)),
+        top: rect.bottom + 4, maxHeight: Math.max(32, Math.min(240, below)) };
+      const host = wrapper.current.closest('[data-modal-layer]') || document.body;
+      const platform = Boolean(wrapper.current.closest('.sa-phone-field'));
+      setMenuStyle(previous => previous && previous.host === host && previous.platform === platform &&
+        Object.keys(next).every(key => previous.style[key] === next[key]) ? previous : { style: next, host, platform });
     }
-  }, [open, active, query]);
+    position();
+    window.addEventListener('resize', position);
+    window.addEventListener('scroll', position, true);
+    return () => { window.removeEventListener('resize', position); window.removeEventListener('scroll', position, true); };
+  }, [open]);
+  useEffect(() => {
+    const menu = list.current, option = menu?.children[active];
+    if (!open || !menu || !option) return;
+    if (option.offsetTop < menu.scrollTop) menu.scrollTop = option.offsetTop;
+    else if (option.offsetTop + option.offsetHeight > menu.scrollTop + menu.clientHeight)
+      menu.scrollTop = option.offsetTop + option.offsetHeight - menu.clientHeight;
+  }, [open, active, query, menuStyle]);
   return <div ref={wrapper} className={`relative shrink-0 ${className}`.trim()} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) close(); }}>
     <button ref={inputRef} type="button" role="combobox" aria-label="Country code" aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined} aria-activedescendant={open && matches.length ? listId + '-' + active : undefined}
       disabled={disabled} title={selectedCountry.name + ' (' + selectedCountry.code + ')'} onKeyDown={keyDown}
@@ -99,14 +132,14 @@ export function CountryCodePicker({ selectedCountry, onSelect, inputRef, disable
       className={'dropdown-trigger h-full rounded-r-none whitespace-nowrap ' + (open ? 'dropdown-open' : '')}>
       {selectedCountry.iso} {selectedCountry.code}<span aria-hidden="true">?</span>
     </button>
-    {open && <div ref={list} id={listId} role="listbox" aria-label="Countries" className="dropdown-menu absolute left-0 mt-1 w-64 max-w-[calc(100vw-4rem)] py-0" style={{maxHeight: 146}}>
+    {open && menuStyle && createPortal(<div ref={list} id={listId} role="listbox" aria-label="Countries" className={'dropdown-menu py-0 ' + (menuStyle.platform ? 'sa-dropdown-menu' : '')} style={menuStyle.style}>
       {matches.map((country, index) => <button id={listId + '-' + index} key={country.iso + country.code} role="option" aria-selected={index === active} tabIndex={-1} type="button" title={country.name + ' ' + country.code}
         className={'dropdown-option h-9 ' + (index === active ? 'dropdown-option-highlighted' : '')}
         onMouseEnter={() => setHighlight(index)} onMouseDown={event => event.preventDefault()} onClick={() => choose(country)}>
         <span className="truncate">{country.name}</span><span className="shrink-0">{country.code}</span>
       </button>)}
       {!matches.length && <p role="status" className="p-3 text-xs text-slate-500">No matching countries</p>}
-    </div>}
+    </div>, menuStyle.host)}
   </div>;
 }
 

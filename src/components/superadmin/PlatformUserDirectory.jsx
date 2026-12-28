@@ -3,6 +3,7 @@ import { matchesDetails } from '../../utils/detailSearch';
 import { STAFF_SORTS } from '../../data/listSortOptions';
 import usePaginatedList from '../../hooks/usePaginatedList';
 import ListPanel from '../patterns/ListPanel';
+import EmptyListState from '../patterns/EmptyListState';
 import ListToolbar from '../patterns/ListToolbar';
 import SearchInput from '../ui/SearchInput';
 import FilterSelect from '../ui/FilterSelect';
@@ -35,7 +36,7 @@ export default function PlatformUserDirectory({ users, stores, loading, error, i
       </div>
     </ListToolbar>
     {error ? <p className="directory-message" role="alert">{error}</p> : loading ? <p className="directory-message" role="status">Loading store users…</p> :
-      !list.total ? <p className="directory-message">No matching users found.</p> : <ReadOnlyStaffTable users={list.items} onSelect={setSelectedUser} />}
+      !list.total ? <EmptyListState icon="users" title={users.length ? 'No Matching Users Found' : 'No Users Found'} description={users.length ? 'Try changing your search or filters.' : 'No store users have been added yet.'} /> : <ReadOnlyStaffTable users={list.items} onSelect={setSelectedUser} />}
     {!loading && !error && <Pagination list={list} label="users" />}
     {currentSelection && <UserDetailsModal user={currentSelection} role={{ ...currentSelection.roleDetails, name: currentSelection.roleName }} platformView onClose={() => setSelectedUser(null)} />}
   </ListPanel>;

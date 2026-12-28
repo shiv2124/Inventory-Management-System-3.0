@@ -11,7 +11,7 @@ import DeleteDialog from '../ui/DeleteDialog';
 import usePaginatedList from '../../hooks/usePaginatedList';
 import Pagination, { SortSelect } from '../ui/Pagination';
 import { PRODUCT_SORTS, DIRECTORY_SORTS } from '../../data/listSortOptions';
-import Card from '../ui/Card';
+import EmptyListState from '../patterns/EmptyListState';
 import DirectoryCard from '../patterns/DirectoryCard';
 import DirectoryGrid from '../patterns/DirectoryGrid';
 import Table from '../ui/Table';
@@ -404,15 +404,9 @@ onChange={e => setSearchQuery(e.target.value)}  />
           </ListToolbar>
 
             {filteredProducts.length === 0 ? (
-              <div className="p-14 text-center">
-                <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center text-2xl mx-auto mb-3"><Icon name="package" /></div>
-                <h3 className="text-sm font-bold text-slate-800">No Products Found</h3>
-                <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 leading-relaxed">
-                  {products.length === 0
+              <EmptyListState icon="package" title="No Products Found" description={products.length === 0
                     ? 'Your store inventory is empty. Add your first product!'
-                    : 'No items match your active search or filter selection.'}
-                </p>
-              </div>
+                    : 'No items match your active search or filter selection.'} />
             ) : (
               <TableScroll>
                 <Table>
@@ -539,20 +533,9 @@ onChange={e => setSearchQuery(e.target.value)}  />
       {/* ======================================================== */}
       {viewMode === 'DEPARTMENTS' && (
         <ListPanel>{directoryToolbar}{directoryList.total === 0 ? (
-          <Card className="p-12 text-center">
-            <p className="text-xs text-slate-500 mb-3">No matching categories.</p>
-            {canAddCategory && departments.length === 0 && (
-              <Button variant="primary"
-                onClick={() => {
-                  setCategoryToEdit(null);
-                  setIsAddDeptOpen(true);
-                }}
-                className="mx-auto"
-              >
-                {isDirectCat ? '+ Add First Category' : '+ Propose First Category'}
-              </Button>
-            )}
-          </Card>
+          <EmptyListState icon="building" title="No Categories Found" description={departments.length
+            ? 'No categories match your active search or filter selection.'
+            : 'Your store has no categories yet. Add your first category!'} />
         ) : (
           <DirectoryGrid className="p-4">
             {directoryList.items.map(dept => {
@@ -614,20 +597,9 @@ onChange={e => setSearchQuery(e.target.value)}  />
       {/* ======================================================== */}
       {viewMode === 'SUBCATEGORIES' && (
         <ListPanel>{directoryToolbar}{directoryList.total === 0 ? (
-          <Card className="p-12 text-center">
-            <p className="text-xs text-slate-500 mb-3">No matching subcategories.</p>
-            {canAddSubCategory && subCategories.length === 0 && (
-              <Button variant="primary"
-                onClick={() => {
-                  setCategoryToEdit(null);
-                  setIsAddSubCatOpen(true);
-                }}
-                className="mx-auto"
-              >
-                {isDirectSubCat ? '+ Add First Sub-Category' : '+ Propose First Sub-Category'}
-              </Button>
-            )}
-          </Card>
+          <EmptyListState icon="folder-tree" title="No Sub-Categories Found" description={subCategories.length
+            ? 'No sub-categories match your active search or filter selection.'
+            : 'Your store has no sub-categories yet. Add your first sub-category!'} />
         ) : (
           <DirectoryGrid className="p-4">
             {directoryList.items.map(sub => {
@@ -686,20 +658,9 @@ onChange={e => setSearchQuery(e.target.value)}  />
       {/* ======================================================== */}
       {viewMode === 'BRANDS' && (
         <ListPanel>{directoryToolbar}{directoryList.total === 0 ? (
-          <Card className="p-12 text-center">
-            <p className="text-xs text-slate-500 mb-3">No matching brands.</p>
-            {canAddBrand && brands.length === 0 && (
-              <Button variant="primary"
-                onClick={() => {
-                  setBrandToEdit(null);
-                  setIsAddBrandOpen(true);
-                }}
-                className="mx-auto"
-              >
-                {isDirectBrand ? '+ Add First Brand' : '+ Propose First Brand'}
-              </Button>
-            )}
-          </Card>
+          <EmptyListState icon="tag" title="No Brands Found" description={brands.length
+            ? 'No brands match your active search or filter selection.'
+            : 'Your store has no brands yet. Add your first brand!'} />
         ) : (
           <DirectoryGrid className="p-4">
             {directoryList.items.map(brand => {

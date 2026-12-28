@@ -13,6 +13,7 @@ import Table from '../ui/Table';
 import { TableScroll } from '../ui/Table';
 import ListToolbar from '../patterns/ListToolbar';
 import ListPanel from '../patterns/ListPanel';
+import EmptyListState from '../patterns/EmptyListState';
 import SearchInput from '../ui/SearchInput';
 import PageHeader from '../patterns/PageHeader';
 import Button from '../ui/Button';
@@ -218,7 +219,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
           </ListToolbar>
 
           {/* Table */}
-          <TableScroll>
+          {!staffList.total ? <EmptyListState icon="users" title="No Staff Members Found" description="No staff members match this directory." /> : <TableScroll>
             <Table>
               <thead >
                 <tr>
@@ -323,7 +324,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
                 })}
               </tbody>
             </Table>
-          </TableScroll>
+          </TableScroll>}
         <Pagination list={staffList} label="staff members" />
           </ListPanel>
       )}
@@ -331,7 +332,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
             {/* TAB 2: ROLES & PERMISSIONS CARDS */}
       {currentTab === 'roles' && (
         <ListPanel><ListToolbar><SearchInput label="Search roles" placeholder="Search roles and descriptions..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} onClear={() => setSearchQuery('')} /><div className="toolbar-controls"><FilterSelect label="Role type" value={roleFilter} onChange={setRoleFilter} options={[{value:'ALL',label:'All roles'},{value:'SYSTEM',label:'System roles'},{value:'CUSTOM',label:'Custom roles'},...(canReadUsers ? [{value:'ASSIGNED',label:'Assigned'},{value:'UNASSIGNED',label:'Unassigned'}] : [])]} /><SortSelect list={roleList} /></div></ListToolbar>
-        {!roleList.total && <p className="panel-empty">No matching roles.</p>}
+        {!roleList.total && <EmptyListState icon="shield" title="No Roles Found" description="No roles match your active search or filter selection." />}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 p-4">
           {roleList.items
             .map(role => {

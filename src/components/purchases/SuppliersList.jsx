@@ -12,6 +12,7 @@ import AccountStatusBadge from '../ui/AccountStatusBadge';
 import Table from '../ui/Table';
 import { TableScroll } from '../ui/Table';
 import ListPanel from '../patterns/ListPanel';
+import EmptyListState from '../patterns/EmptyListState';
 import ListToolbar from '../patterns/ListToolbar';
 import FilterSelect from '../ui/FilterSelect';
 import SearchInput from '../ui/SearchInput';
@@ -24,7 +25,7 @@ import { useAuth } from '../../context/AuthContext';
 import SupplierDetailsModal from './SupplierDetailsModal';
 import { supplierProductIds } from '../../utils/supplierProducts';
 
-export default function SuppliersList({ onOpenAddSupplier, onEditSupplier }) {
+export default function SuppliersList({ onEditSupplier }) {
   const { suppliers, products, brands, deleteSupplier, toggleSupplierStatus, purchaseOrders } = useData();
   const { can } = useAuth();
 
@@ -121,23 +122,9 @@ onChange={e => setSearchQuery(e.target.value)} onClear={() => setSearchQuery('')
           </ListToolbar>
 
         {filteredSuppliers.length === 0 ? (
-          <div className="p-12 text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center text-xl mx-auto">{"\n              "}<Icon name="cart" />{"\n            "}</div>
-            <h3 className="text-sm font-bold text-slate-800">No Suppliers Found</h3>
-            <p className="text-xs text-slate-500 max-w-sm mx-auto">
-              {suppliers.length === 0
-                ? 'Your supplier directory is empty. Add your first FMCG distributor or dairy vendor to start placing Purchase Orders.'
-                : 'No suppliers match your active search or status filter.'}
-            </p>
-            {can('suppliers_manage') && (
-              <Button
-                onClick={onOpenAddSupplier}
-                variant="primary"
-              >
-                <span>+</span> Add First Supplier
-              </Button>
-            )}
-          </div>
+          <EmptyListState icon="truck" title="No Suppliers Found" description={suppliers.length === 0
+            ? 'Your supplier directory is empty. Add your first supplier!'
+            : 'No suppliers match your active search or status filter.'} />
         ) : (
           <TableScroll>
             <Table>

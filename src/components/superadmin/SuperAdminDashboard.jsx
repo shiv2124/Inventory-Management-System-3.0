@@ -26,6 +26,7 @@ import UserDetailsModal from '../staff/UserDetailsModal';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import PageHeader from '../patterns/PageHeader';
 import ListPanel from '../patterns/ListPanel';
+import EmptyListState from '../patterns/EmptyListState';
 import ListToolbar from '../patterns/ListToolbar';
 import Table, { TableScroll } from '../ui/Table';
 import DetailsList from '../ui/DetailsList';
@@ -33,6 +34,18 @@ import ModalCloseButton from '../ui/ModalCloseButton';
 import SuccessNotice from '../ui/SuccessNotice';
 import AccountStatusBadge from '../ui/AccountStatusBadge';
 import ActivationButton from '../ui/ActivationButton';
+
+function revealContactField(event) {
+  const field = event.target;
+  if (field.dataset.onboardField !== 'adminName' && field.dataset.onboardField !== 'adminPhone') return;
+  const viewport = field.closest('.page-viewport');
+  if (!viewport) return;
+  const bounds = viewport.getBoundingClientRect();
+  const top = field.getBoundingClientRect().top;
+  if (top > bounds.top + bounds.height * 0.55) {
+    viewport.scrollTop += top - (bounds.top + bounds.height * 0.38);
+  }
+}
 import StoreLifecycleDialog from './StoreLifecycleDialog';
 import '../../styles/superadmin.css';
 
@@ -442,7 +455,7 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
           {route === 'users' && <PlatformUserDirectory initialStatus={location.state?.status} users={directoryUsers} stores={stores} loading={!usersLoaded} error={usersError} />}
           {route === 'accounts' && <ListPanel className="sa-accounts-panel">
               {route === 'accounts' && <ListToolbar search={<SearchInput label="Search store accounts" placeholder="Search stores or contacts..." value={queryText} onChange={event => setQueryText(event.target.value)} onClear={() => setQueryText('')} />}><div className="toolbar-controls"><AccountStatusFilter label="Filter accounts by status" value={storeFilter} onChange={setStoreFilter} /><SortSelect list={accountList} /></div></ListToolbar>}
-              {accountList.total === 0 ? <div className="sa-empty"><span><Icon name="building" /></span><strong>{stores.length ? 'No matching accounts' : 'No store accounts yet'}</strong><p>{stores.length ? 'Try changing your search or status filter.' : 'Add your first customer account to start tracking store activity.'}</p>{!stores.length && <button type="button" onClick={() => navigate('/platform/onboarding')} className="sa-primary-button"><Icon name="plus" /> Add first store</button>}</div> : (
+              {accountList.total === 0 ? <EmptyListState icon="building" title={stores.length ? 'No Matching Store Accounts' : 'No Store Accounts Found'} description={stores.length ? 'Try changing your search or status filter.' : 'No customer accounts have been created yet.'} /> : (
                 <TableScroll><Table><thead><tr><th>STORE / CONTACT</th><th>STATUS</th><th>ACTIVE USERS</th><th>CREATED</th><th className="text-right">Actions</th></tr></thead><tbody>{accountList.items.map(store => {
                   const account = accounts[store.id] || {};
                   const status = store.status || 'ACTIVE';
@@ -472,7 +485,7 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
 
           {route === 'onboarding' && <section className="sa-panel sa-onboard-panel">
               <div className="sa-panel-heading"><div><div className="sa-heading-line"><span className="sa-form-icon"><Icon name="user-plus" /></span><h2>Add a store</h2></div><p>Create a customer account and its first Store Admin login.</p></div></div>
-              <form onSubmit={handleCreateStore} onKeyDown={handleOnboardingKeyDown} noValidate className="sa-form">
+              <form onSubmit={handleCreateStore} onKeyDown={handleOnboardingKeyDown} onFocusCapture={revealContactField} noValidate className="sa-form">
                 <div className="sa-form-section"><span>01</span><div><strong>Business details</strong><small>Customer account information</small></div></div>
                 <label><span>Store or business name <span className="sa-required">*</span></span><Input ref={node => { onboardingRefs.current.storeName = node; }} autoFocus data-onboard-field="storeName" name="storeName" maxLength={100} value={storeName} onChange={event => updateField('storeName', event.target.value, setStoreName)} placeholder="e.g. Greenfield Market" aria-invalid={!!fieldErrors.storeName} />{fieldErrors.storeName && <small className="sa-field-error" role="alert">{fieldErrors.storeName}</small>}</label>
                 <label>Business type<Input ref={node => { onboardingRefs.current.businessType = node; }} data-onboard-field="businessType" name="businessType" maxLength={60} value={businessType} onChange={event => updateField('businessType', event.target.value, setBusinessType)} placeholder="Grocery, pharmacy, retail…" aria-invalid={!!fieldErrors.businessType} />{fieldErrors.businessType && <small className="sa-field-error" role="alert">{fieldErrors.businessType}</small>}</label>
