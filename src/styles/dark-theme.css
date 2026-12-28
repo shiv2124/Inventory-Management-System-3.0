@@ -1,4 +1,7 @@
 /* Keep utility backgrounds on the same surfaces as the platform console. */
+:root[data-theme="dark"] .stock-exception-badge.is-damaged { background: #43321c; color: #ffd593; }
+:root[data-theme="dark"] .stock-exception-badge.is-expired { background: #432630; color: #ffabb5; }
+:root[data-theme="dark"] .date-picker-choice.is-selected { background: var(--primary-color); color: white; }
 :root[data-theme="dark"] .bg-white { background-color: var(--surface-color); }
 :root[data-theme="dark"] .bg-slate-50 { background-color: var(--surface-color); }
 :root[data-theme="dark"] .hover\:bg-slate-50:hover { background-color: var(--surface-color); }
@@ -91,14 +94,12 @@
 :root[data-theme="dark"] :is(input, textarea, select) { color-scheme: dark; }
 
 /* Interactive controls keep readable surfaces in both themes. */
-:root[data-theme="dark"] :is(.form-input, .form-select, .search-input, .list-control,
-.dropdown-trigger, .date-picker-trigger, .modern-date-input):is(:focus, :focus-visible, :focus-within, .dropdown-open):not(:disabled) {
+:root[data-theme="dark"] :is(.form-input, .form-select, .search-input, .list-control, .dropdown-trigger, .date-picker-trigger, .modern-date-input):is(:focus, :focus-visible, :focus-within, .dropdown-open):not(:disabled) {
   background-color: var(--raised-color);
   color: var(--text-color);
   border-color: var(--border-color);
 }
-:root[data-theme="dark"] :is(.form-input, .form-select, .search-input, .list-control,
-.dropdown-trigger, .date-picker-trigger):is(:focus, :focus-visible, :focus-within, .dropdown-open):not(:disabled) {
+:root[data-theme="dark"] :is(.form-input, .form-select, .search-input, .list-control, .dropdown-trigger, .date-picker-trigger):is(:focus, :focus-visible, :focus-within, .dropdown-open):not(:disabled) {
   border-color: var(--primary-color);
   box-shadow: 0 0 0 2px rgb(37 99 235 / .25);
 }
@@ -148,8 +149,7 @@
 /* Use a single visible focus indicator, including on controls with utility rings. */
 :is(.form-input, .form-select, .search-input, .list-control, .dropdown-trigger,
     .date-picker-trigger, .date-range-clear):focus-visible,
-:root[data-theme="dark"] :is(.form-input, .form-select, .search-input, .list-control,
-    .dropdown-trigger, .date-picker-trigger, .date-range-clear):focus-visible {
+:root[data-theme="dark"] :is(.form-input, .form-select, .search-input, .list-control, .dropdown-trigger, .date-picker-trigger, .date-range-clear):focus-visible {
   outline: none;
   border-color: var(--primary-color);
   box-shadow: none;
@@ -203,6 +203,12 @@
   --selection-text: #f0f7ff;
   --selection-detail: #c9e1fa;
   --selection-accent: #90caff;
+}
+
+/* Slate 900/950 are text colors in the dark palette. Modal scrims must
+   remain dark even when those utility colors are remapped. */
+:root[data-theme="dark"] .fixed.inset-0:is([class*="bg-slate-900/"], [class*="bg-slate-950/"]) {
+  background-color: rgb(2 6 23 / .65);
 }
 
 :root[data-theme="dark"] :is(
@@ -260,4 +266,44 @@
 :root[data-theme="dark"] .dropdown-option:not(:disabled):is(:hover, .dropdown-option-highlighted) {
   background-color: var(--primary-color);
   color: white;
+}
+
+
+/* Calendar surfaces are portalled outside their input. */
+:root[data-theme="dark"] .date-picker-calendar {
+  background: var(--surface-color);
+  color: var(--text-color);
+  border-color: var(--border-color);
+}
+:root[data-theme="dark"] .date-picker-header { color: var(--text-color); }
+:root[data-theme="dark"] :is(.date-picker-nav, .date-picker-day) { color: var(--text-color); }
+:root[data-theme="dark"] .date-picker-weekdays span,
+:root[data-theme="dark"] .date-picker-day.is-outside { color: var(--muted-text-color); }
+:root[data-theme="dark"] .date-picker-day.is-range {
+  background: var(--selection-surface); color: var(--selection-text);
+}
+:root[data-theme="dark"] :is(.date-picker-nav, .date-picker-day, .date-picker-footer button):hover:not(:disabled) {
+  background: var(--raised-color); color: var(--text-color);
+}
+:root[data-theme="dark"] .date-picker-day.is-selected,
+:root[data-theme="dark"] .date-picker-day.is-selected:hover {
+  background: var(--primary-color); color: white;
+}
+:root[data-theme="dark"] .date-picker-day:disabled { color: var(--muted-text-color); opacity: .55; }
+:root[data-theme="dark"] .date-picker-footer { border-color: var(--border-color); }
+:root[data-theme="dark"] .date-picker-footer button { color: var(--selection-accent); }
+/* Semantic button hover surfaces stay readable in dark mode. */
+:root[data-theme="dark"] .button-danger:hover:not(:disabled) { background: #351f2a; color: #ff9aa4; }
+:root[data-theme="dark"] .activation-button-deactivate:hover:not(:disabled) { background: #44321d; color: #f3bd66; }
+:root[data-theme="dark"] .activation-button-activate:hover:not(:disabled) { background: #17392f; color: #70d3a7; }
+:root[data-theme="dark"] .margin-impact-header {
+  background: var(--raised-color);
+  color: var(--text-color);
+  border-color: var(--border-color);
+}
+/* Readable secondary text on light surfaces. */
+:root:not([data-theme="dark"]) .text-slate-400 { color: #52647a; }
+:root[data-theme="dark"] :is(.border-slate-100, .border-slate-200, .border-slate-300, .ring-slate-200) {
+  border-color: var(--border-color);
+  --tw-ring-color: var(--border-color);
 }

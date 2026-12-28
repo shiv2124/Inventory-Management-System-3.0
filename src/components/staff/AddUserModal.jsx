@@ -10,6 +10,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import { validateEmail, validatePassword } from '../../utils/validation';
+import { useShop } from '../../hooks/useShop';
 import { expandPermissions } from '../../data/permissions';
 import CustomSelect from '../common/CustomSelect';
 import AddRoleModal from './AddRoleModal';
@@ -25,7 +26,8 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole, onSaved}
   const [email, setEmail] = useState('');
   const [selectedRoleId, setRoleId] = useState('');
   const [previousIsOpen, setPreviousIsOpen] = useState(isOpen);
-  const [tempPassword, setTempPassword] = useState('Mart@2026');
+  const { shop } = useShop();
+  const [tempPassword, setTempPassword] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -38,7 +40,8 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole, onSaved}
   const passwordRef = useRef(null);
 
   useModalFocusTrap(isOpen && !childOpen, () => { if (!isSubmitting) onClose(); }, modalRef, roleCreated ? roleRef : nameRef);
-  useEffect(()=>{if(!childOpen&&roleCreated)roleRef.current?.focus();},[childOpen,roleCreated]);
+  useEffect(()=>{if(!childOpen&&roleCreated)roleRef.current?.focus({preventScroll:true});},[childOpen,roleCreated]);
+  /* eslint-disable react-hooks/set-state-in-effect -- Clear nested-form state when the dialog closes. */
   useEffect(() => {
     if (!isOpen) {
       setRoleCreated(false);
@@ -48,10 +51,12 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole, onSaved}
     const frame = requestAnimationFrame(() => nameRef.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [isOpen]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
 
   useEffect(() => {
     if (!success) return;
+    modalRef.current?.querySelector('.modal-entry-body')?.scrollTo({top:0});
     const timer = setTimeout(() => setSuccess(''), 4000);
     return () => clearTimeout(timer);
   }, [success]);
@@ -142,7 +147,7 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole, onSaved}
       );
 
       if (res.success) {
-        setName(''); setEmail(''); setTempPassword('Mart@2026'); setSuccess('');
+        setName(''); setEmail(''); setTempPassword(''); setSuccess('');
         setIsSubmitting(false);
         finishAction({ message: res.message, onClose, onSaved, item: res.item });
         return;
@@ -188,12 +193,12 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole, onSaved}
         <Form onSubmit={handleSubmit} noValidate className="modal-entry-form pt-6 space-y-4 text-xs font-medium">
 
           {error && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium leading-relaxed">{"\n              "}<Icon name="alert" />{" "}{error}
+            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium leading-relaxed">{"\n              "}<Icon name="alert" />{" "}{error}
             </div>
           )}
 
           {success && (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-medium leading-relaxed">{"\n              "}<Icon name="check" />{" "}{success}
+            <div role="status" className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-medium leading-relaxed">{"\n              "}<Icon name="check" />{" "}{success}
             </div>
           )}
 
@@ -301,20 +306,22 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole, onSaved}
             </label>
             <Input maxLength={64}
               ref={passwordRef}
-              type="text"
+              type="password"
+              autoComplete="new-password"
+              placeholder="e.g. Market@2026"
               value={tempPassword}
               onChange={e => { setTempPassword(e.target.value); setError(''); }}
               className="w-full font-mono"
             />
             <p className="text-[10px] text-slate-400 mt-0.5">
-              Must be at least 8 chars, 1 number, 1 letter, and 1 symbol. Staff will be instructed to change it on first login.
+              At least 8 characters, including A–Z, a–z, 0–9 and a symbol.
             </p>
           </div>
 
           {/* Store Branch Display */}
           <div className="pt-1">
             <span className="text-[11px] text-slate-400">
-              Assigned Store Branch: <strong className="text-slate-600">{currentUser?.storeName || 'Reliance / DMart Central'}</strong>
+              Assigned Store Branch: <strong className="text-slate-600">{shop.name || 'Store name unavailable'}</strong>
             </span>
           </div>
 

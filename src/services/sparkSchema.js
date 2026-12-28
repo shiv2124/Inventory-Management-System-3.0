@@ -1,4 +1,5 @@
-export const SPARK_MAX_SALE_LINES=8;
+// Direct client transactions use a bounded Firestore Rules proof. Larger bills use trusted checkout.
+export const DIRECT_RULES_LINE_BUDGET=8;
 export const guardShard=id=>/^[0-9A-F]/.test(id)?'0':/^[G-V]/.test(id)?'1':/^[W-Za-j]/.test(id)?'2':'3';
 const financial=new Set(['unitCost','unitCostPaise','unitCosts','receivingItems','purchasePrice','costPrice','estimatedCost','subtotal','totalAmount','totalValue','sellingPrice','pricePaise','mrp','mrpPaise','marginPercent','grossMargin','minimum','minimumMargin','exception']);
 export function publicRecord(value){
@@ -13,14 +14,14 @@ export function effectiveStamp(product,categories,versions){
 }
 export function sparkLayerReady(layer,priceVersion,policyStamp,today){
   const a=layer.sparkApproval;
-  return Boolean(a?.status==='READY'&&!a.exception&&a.priceVersion===priceVersion&&a.policyStamp===policyStamp&&(!a.validUntil||a.validUntil>=today));
+  return Boolean(a?.status==='READY'&&a.scopeIndexed===true&&!a.exception&&a.priceVersion===priceVersion&&a.policyStamp===policyStamp&&(!a.validUntil||a.validUntil>=today));
 }
 // Checkout must use the same per-receipt approval snapshot that Firestore
 // validates in validAllocation. A READY stock_approvals entry alone is not
 // sufficient if the sale guard is missing or stale.
 export function sparkGuardLayerReady(approval,layerId,guardProduct,now=Date.now()){
   const guard=guardProduct?.layers?.[layerId];
-  return Boolean(approval?.status==='READY'&&!approval.exception&&!guard?.exception&&guard?.status==='READY'
+  return Boolean(guardProduct?.scopeIndexed===true&&approval?.status==='READY'&&!approval.exception&&!guard?.exception&&guard?.status==='READY'
     &&guard.batchId===approval.batchId
     &&guard.priceVersion===guardProduct?.priceVersion
     &&guard.epoch===guardProduct?.epoch

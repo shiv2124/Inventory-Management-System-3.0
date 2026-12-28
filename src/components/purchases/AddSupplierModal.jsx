@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { finishAction } from '../../hooks/actionFeedback';
 import { validateEmail } from '../../utils/validation';
 import Form from '../ui/Form';
@@ -312,7 +313,7 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
         }
       }
     } catch (err) {
-      setError(err.message || 'An error occurred while saving the supplier.');
+      setError(userErrorMessage(err, 'An error occurred while saving the supplier.'));
     } finally {
       setIsSubmitting(false);
     }

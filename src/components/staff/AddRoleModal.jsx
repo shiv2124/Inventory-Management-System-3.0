@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { finishAction } from '../../hooks/actionFeedback';
 import Form from '../ui/Form';
 import Icon from '../ui/Icon';
@@ -47,8 +48,6 @@ const PROCUREMENT_EXTRA_IDS = ['suppliers_manage', 'spot_purchase'];
 
 const SALES_IDS = [
   'pos_billing',
-  'pos_discount',
-  'pos_price_override',
   'pos_void',
   'sales_returns',
   'register_manage',
@@ -79,21 +78,16 @@ export default function AddRoleModal({ isOpen, onClose, roleToEdit = null, onSuc
   const roleNameRef = useRef(null);
   const descriptionRef = useRef(null);
 
-  // Helper: Display error, scroll to top, and optionally focus the offending field
+  // Keep the error visible while focusing the offending field.
   function triggerError(msg, focusTarget = roleNameRef) {
     setError(msg);
-    if (formRef.current) {
-      formRef.current.scrollTo({ top: 0, behavior: 'instant' });
-    }
-    if (focusTarget?.current) {
-      focusTarget.current.focus();
-      focusTarget.current.scrollIntoView({ block: 'nearest' });
-    }
+    focusInvalidField(focusTarget?.current);
   }
 
   const isEditing = Boolean(roleToEdit && roleToEdit.id);
 
   // Auto-fill all details and pre-check assigned permissions when editing
+  /* eslint-disable react-hooks/set-state-in-effect -- Initialize the role draft when the form opens. */
   useEffect(() => {
     if (isOpen) {
       if (roleToEdit) {
@@ -115,6 +109,7 @@ export default function AddRoleModal({ isOpen, onClose, roleToEdit = null, onSuc
       setSuccess('');
     }
   }, [roleToEdit, isOpen, isAdmin]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   useModalFocusTrap(isOpen, () => { if (!isSubmitting) onClose(); }, modalRef, roleNameRef);
 
@@ -155,9 +150,10 @@ export default function AddRoleModal({ isOpen, onClose, roleToEdit = null, onSuc
 
   // Select All / Deselect All
   function handleSelectAll() {
-    const selectablePerms = isAdmin
-      ? SYSTEM_PERMISSIONS.map(p => p.id)
-      : SYSTEM_PERMISSIONS.filter(p => !CRITICAL_PERMISSIONS.includes(p.id)).map(p => p.id);
+    const selectablePerms = SYSTEM_PERMISSIONS.filter(p =>
+      !['pos_discount', 'pos_price_override'].includes(p.id) &&
+      (isAdmin || !CRITICAL_PERMISSIONS.includes(p.id))
+    ).map(p => p.id);
 
     if (selectedPermissions.length >= selectablePerms.length) {
       setSelectedPermissions([]); // Deselect all
@@ -301,7 +297,7 @@ export default function AddRoleModal({ isOpen, onClose, roleToEdit = null, onSuc
         onSuccess: onSuccess ? () => onSuccess(isAdmin ? res?.item : null) : undefined, item: res?.item });
       return;
     } catch (err) {
-      triggerError(err.message || 'An unexpected error occurred while saving the role.');
+      triggerError(userErrorMessage(err, 'An unexpected error occurred while saving the role.'));
       setIsSubmitting(false);
     }
   }
@@ -392,12 +388,12 @@ export default function AddRoleModal({ isOpen, onClose, roleToEdit = null, onSuc
         <Form ref={formRef} onSubmit={handleSubmit} noValidate className="modal-entry-form pt-6 space-y-5 text-xs">
 
           {error && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium">{"\n              "}<Icon name="alert" />{" "}{error}
+            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium">{"\n              "}<Icon name="alert" />{" "}{error}
             </div>
           )}
 
           {success && (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-medium">{"\n              "}<Icon name="check" />{" "}{success}
+            <div role="status" className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-medium">{"\n              "}<Icon name="check" />{" "}{success}
             </div>
           )}
 
@@ -631,3 +627,4 @@ export default function AddRoleModal({ isOpen, onClose, roleToEdit = null, onSuc
     </ModalPortal>
   );
 }
+import {focusInvalidField} from '../../utils/fieldVisibility';

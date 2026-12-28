@@ -7,7 +7,7 @@ export default function ProductMultiSelect({ inputRef, label, products, selected
     label: [product.name, product.sku, product.barcode, product.brand, product.categoryName].filter(Boolean).join(' · '),
     product,
   }));
-  return <CustomSelect ref={inputRef} multiple searchable disabled={disabled}
+  return <CustomSelect ref={inputRef} multiple searchable menuPlacement="floating" disabled={disabled}
     ariaLabel={label} placeholder="Search products by name, SKU or barcode..."
     options={options} value={selectedIds} onSelectAndNext={onDone}
     onChange={(_, changedId) => onToggle(products.find(product => product.id === changedId))}

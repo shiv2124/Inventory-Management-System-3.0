@@ -16,7 +16,6 @@ import ListPanel from '../patterns/ListPanel';
 import SearchInput from '../ui/SearchInput';
 import PageHeader from '../patterns/PageHeader';
 import Button from '../ui/Button';
-import SuccessNotice from '../ui/SuccessNotice';
 // src/pages/staff/StaffRoles.jsx
 import { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -53,11 +52,12 @@ export default function StaffRoles({ viewMode = 'USERS', onOpenAddUser, onOpenAd
   const [searchQuery, setSearchQuery] = useState('');
   const [staffStatusFilter, setStaffStatusFilter] = useState('ALL');
   const focusId = new URLSearchParams(useLocation().search).get('focus');
+  /* eslint-disable react-hooks/set-state-in-effect -- Reset filters when navigating to a newly focused record. */
   useEffect(() => { if (focusId) { setSearchQuery(''); setStaffStatusFilter('ALL'); } }, [focusId]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // Holds the user selected for permanent deletion
   const [userToDelete, setUserToDelete] = useState(null);
-  const [deleteNotice, setDeleteNotice] = useState('');
   const [actionError, setActionError] = useState('');
   const { isDeleting, runDelete } = useDeleteAction();
 
@@ -95,7 +95,9 @@ export default function StaffRoles({ viewMode = 'USERS', onOpenAddUser, onOpenAd
   const staffList = usePaginatedList(filteredUsers, { resetKey: JSON.stringify([currentTab, searchQuery, staffStatusFilter]), sortOptions: STAFF_SORTS });
 
   const [roleFilter, setRoleFilter] = useState('ALL');
+  /* eslint-disable react-hooks/set-state-in-effect -- Reset filters when navigating to a newly focused record. */
   useEffect(() => { if (focusId) setRoleFilter('ALL'); }, [focusId]);
+  /* eslint-enable react-hooks/set-state-in-effect */
   const roleList = usePaginatedList(roles.filter(role => {
     if (role.id === 'role_admin' && !isAdmin) return false;
     const system = role.isSystem || role.id === 'role_admin';
@@ -129,8 +131,7 @@ export default function StaffRoles({ viewMode = 'USERS', onOpenAddUser, onOpenAd
         return;
       }
     }
-    setDeleteNotice(`Staff account "${user.name}" approved and activated!`);
-    setTimeout(() => setDeleteNotice(''), 4000);
+    publishAction(`Staff account "${user.name}" approved and activated!`);
   }
 
   // Permanently delete user from Firebase, localStorage, and active sessions
@@ -145,8 +146,7 @@ export default function StaffRoles({ viewMode = 'USERS', onOpenAddUser, onOpenAd
     });
     if (!res) return;
     if (res.success) {
-      setDeleteNotice(res.message || 'Staff account deleted.');
-      setTimeout(() => setDeleteNotice(''), 4500);
+      publishAction(res.message || 'Staff account deleted.');
       setUserToDelete(null);
     } else {
       setActionError(res.message || 'Unable to delete user.');
@@ -202,13 +202,9 @@ export default function StaffRoles({ viewMode = 'USERS', onOpenAddUser, onOpenAd
         </div>
       )}
 
-      {currentTab === 'roles' && deleteNotice && <p role="status" className="form-success">{deleteNotice}</p>}
       {/* TAB 1: STAFF DIRECTORY */}
       {currentTab === 'directory' && (
         <ListPanel>
-
-          {/* Delete Notice Banner */}
-          {deleteNotice && <SuccessNotice className="mx-4 mt-4" onDismiss={() => setDeleteNotice('')}>{deleteNotice}</SuccessNotice>}
 
           {/* Search Bar */}
           <ListToolbar>
@@ -297,7 +293,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
                           /* 2. Staff Management Actions: Deactivate / Activate AND Delete (never on self) */
                           can('users_manage') && user.id !== currentUser?.id && (
                             <div className="flex items-center justify-end gap-1.5">
-                              {user.status !== 'DELETION_PENDING' && <ActivationButton isActive={user.isActive}
+                              {user.status !== 'DELETION_PENDING' && <ActivationButton confirm isActive={user.isActive}
                                 onClick={async (e) => {
                                   e.stopPropagation();
                                   setActionError('');
@@ -452,8 +448,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
           if (res.success) {
             setRoleToDelete(null);
             setRoleDeleteError('');
-            setDeleteNotice(res.message || 'Role deleted.');
-            setTimeout(() => setDeleteNotice(''), 4500);
+            publishAction(res.message || 'Role deleted.');
           } else setRoleDeleteError(res.message);
         }}>
         <p>Are you sure you want to permanently delete the role <strong>"{roleToDelete.name}"</strong>?</p>

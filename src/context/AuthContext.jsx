@@ -1,9 +1,9 @@
-import {saveUniqueRole,saveStaffProfile,createStaffProfile,deleteStaffProfile,roleIdentityKeys} from '../services/roleIntegrity';
+import { userErrorMessage } from '../services/userErrorMessage.js';
+import {saveUniqueRole,createStaffProfile,deleteStaffProfile,roleIdentityKeys} from '../services/roleIntegrity';
 import {validateEmail,validatePassword} from '../utils/validation';
 import {entityIssue} from '../../functions/fieldPolicy';
 // src/context/AuthContext.jsx
-import { createContext, useContext, useState, useEffect } from 'react';
-import { useTheme } from './ThemeContext';
+import { createContext, useCallback, useContext, useState, useEffect } from 'react';
 import { auth, db, secondaryAuth } from '../config/firebase';
 import { 
   signInWithEmailAndPassword, 
@@ -38,14 +38,12 @@ const profileIsActive = profile => profile.accountType === 'SUPER_ADMIN'
   : (profile.isActive ?? profile['isActive ']) === true;
 
 export function AuthProvider({ children }) {
-  const { resetTheme } = useTheme();
   const [currentUser, setCurrentUser] = useState(null);
   const [roles, setRoles] = useState(INITIAL_ROLES);
   const [verifiedRole, setVerifiedRole] = useState(null);
   const [users, setUsers] = useState([]);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState('');
-  useEffect(() => { resetTheme(); }, [currentUser?.uid, resetTheme]);
 
   // ==========================================
   // 1. LISTEN TO FIREBASE AUTH STATE + LIVE PROFILE (Fixes stale session)
@@ -154,6 +152,7 @@ export function AuthProvider({ children }) {
   // ==========================================
   // 2. LISTEN TO ROLES & USERS (Wait for own role before rendering routes)
   // ==========================================
+  /* eslint-disable react-hooks/set-state-in-effect -- Clear account-scoped state when the signed-in identity changes. */
   useEffect(() => {
     if (!currentUser) {
       setVerifiedRole(null);
@@ -251,7 +250,8 @@ export function AuthProvider({ children }) {
       if (unsubRolesList) unsubRolesList();
       if (unsubUsers) unsubUsers();
     };
-  }, [currentUser?.uid, currentUser?.roleId, currentUser?.storeId, currentUser?.accountType]);
+  }, [currentUser]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // ==========================================
   // 3. SECURE AUTH ACTIONS
@@ -495,13 +495,13 @@ export function AuthProvider({ children }) {
       });
       batch.set(firestoreDoc(db, 'stores', storeId, 'margin_policies', 'store'), { minimum: minimumMargin, updatedBy: currentUser.uid, updatedAt: timestamp });
       batch.set(firestoreDoc(db, 'stores', storeId, 'margin_policy_versions', 'store'), { version: timestamp, configured: true });
-      batch.set(firestoreDoc(db, 'stores', storeId, 'margin_policy_versions', '__epoch'), { version: timestamp, configured: false });
+      batch.set(firestoreDoc(db, 'stores', storeId, 'margin_policy_versions', '__epoch'), { version: timestamp, configured: false, scopeChanges: {}, changedScope: '' });
       batch.set(firestoreDoc(db, 'store_accounts', storeId), {
         contactName: cleanAdminName,
         contactEmail: email,
         contactPhone: phone,
         businessType: cleanBusinessType,
-        shopProfile: { legalName: '', email, phone, address: '', gstin: '' },
+        shopProfile: { legalName: '', email: '', phone: '', address: '', gstin: '' },
         onboardingStatus: 'ONBOARDED',
         notes: cleanNotes,
         createdAt: timestamp,
@@ -532,7 +532,7 @@ export function AuthProvider({ children }) {
       }
       const message = error.code === 'auth/email-already-in-use'
         ? 'An account with this email already exists. Use a different Store Admin email.'
-        : error.message || 'Could not create the store. No store data was written.';
+        : userErrorMessage(error, 'Could not create the store. No store data was written.');
       return { success: false, message, ...(error.code === 'auth/email-already-in-use' ? { field: 'adminEmail' } : {}) };
     }
   }
@@ -551,7 +551,7 @@ export function AuthProvider({ children }) {
     let authIdentityCreated = false;
     try {
       const email = newUserData.email.trim().toLowerCase();
-      const tempPassword = newUserData.temporaryPassword || 'Mart@2026';
+      const tempPassword = newUserData.temporaryPassword;
       const isCreatorAdmin = creatorUser?.roleId === 'role_admin';
 
       if (!isCreatorAdmin) {
@@ -670,7 +670,7 @@ export function AuthProvider({ children }) {
       if (error.code === 'auth/weak-password') {
         return { success: false, message: 'Temporary password must be at least 6 characters.' };
       }
-      return { success: false, message: error.message || 'Failed to create user account.' };
+      return { success: false, message: userErrorMessage(error, 'Failed to create user account.') };
     }
   }
   // ==========================================
@@ -678,13 +678,13 @@ export function AuthProvider({ children }) {
   // ==========================================
 
   // Universal Permission Check: Owner is ALWAYS allowed; staff checks expanded role permissions
-  function can(permissionId) {
+  const can = useCallback(function can(permissionId) {
     if (!currentUser) return false;
     if (currentUser.accountType === 'SUPER_ADMIN') return false;
     // Store Owner (Super Admin) is automatically granted ALL permissions
     if (verifiedRole?.uid !== currentUser.uid || verifiedRole.roleId !== currentUser.roleId) return false;
     return currentUser.roleId === 'role_admin' || verifiedRole.permissions.includes(permissionId);
-  }
+  }, [currentUser, verifiedRole]);
 
   const ownRole = verifiedRole?.uid === currentUser?.uid && verifiedRole?.roleId === currentUser?.roleId ? verifiedRole : null;
   const ownPermKey = !currentUser
@@ -874,6 +874,7 @@ export function AuthProvider({ children }) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components -- Shared provider hooks and action helpers intentionally live with their UI module.
 export function useAuth() {
   const context = useContext(AuthContext);
   if (!context) {

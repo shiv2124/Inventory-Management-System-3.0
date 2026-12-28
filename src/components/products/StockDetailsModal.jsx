@@ -14,8 +14,9 @@ import Icon from '../ui/Icon';
 import BatchStockPanel from './BatchStockPanel';
 import StockAvailability from './StockAvailability';
 import StockIssueBadges from './StockIssueBadges';
+import SuccessNotice from '../ui/SuccessNotice';
 
-export default function StockDetailsModal({product,categories,incomingQty,onClose,onAdjust,availability='ALL',focusBatch='',focusReceipt=''}) {
+export default function StockDetailsModal({product,categories,incomingQty,onClose,onAdjust,availability='ALL',focusBatch='',focusReceipt='',notice='',onDismissNotice}) {
   const {can}=useAuth(),rows=usePricingViews(),view=rows.find(row=>row.product.id===product.id)?.view;
   const ref=useRef(null),title=useId();
   useModalFocusTrap(true,onClose,ref);
@@ -23,6 +24,7 @@ export default function StockDetailsModal({product,categories,incomingQty,onClos
   return <ModalPortal onClose={onClose}><div className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4"><section ref={ref} role="dialog" aria-modal="true" aria-labelledby={title} className="stock-details-modal">
     <header><div><p className="stock-eyebrow">Inventory / Stock details</p><h2 id={title}>{product.name}</h2><p>{product.sku||'No SKU'} · {category?.name||'Uncategorized'} · {product.brand||'No brand'}</p></div><ModalCloseButton aria-label="Close stock details" onClick={onClose}/></header>
     <div className="stock-details-content">
+      {notice&&<SuccessNotice onDismiss={onDismissNotice}>{notice}</SuccessNotice>}
       {view?<StockAvailability product={product} view={view}/>:<p role="status" className="stock-help">Physical stock: {product.stockQuantity||0} {unit}. Loading sale availability…</p>}
       {issues.length>0&&<div className="stock-details-attention"><StockIssueBadges product={product} issues={issues}/></div>}
       {view?.summary.unallocated>0&&<p className="stock-inline-warning">{view.summary.unallocated} {unit} have incomplete batch/receipt details. Changing a price cannot allocate them.</p>}

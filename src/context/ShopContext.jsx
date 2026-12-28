@@ -6,7 +6,7 @@ import { useAuth } from './AuthContext';
 import { ShopContext } from '../hooks/useShop';
 import { shopFieldError } from '../utils/shopValidation';
 
-const DEFAULT_SHOP = { name: 'PulseStore Central Mart', legalName: '', email: '', phone: '', address: '', gstin: '' };
+const DEFAULT_SHOP = { name: '', legalName: '', email: '', phone: '', address: '', gstin: '' };
 
 export function ShopProvider({ children }) {
   const { currentUser, isAdmin, isSuperAdmin } = useAuth();
@@ -14,19 +14,31 @@ export function ShopProvider({ children }) {
   const [error, setError] = useState('');
   const uid = currentUser?.uid || currentUser?.id;
 
+  /* eslint-disable react-hooks/set-state-in-effect -- Clear the previous account snapshot when there is no store account. */
   useEffect(() => {
     if (!uid || isSuperAdmin) {
       setSnapshot(null);
       return;
     }
-    return onSnapshot(tenantDoc(db, 'shop_settings', 'default'), data => {
-      setSnapshot({ uid, shop: { ...DEFAULT_SHOP, ...data.data() } });
+    let shopData, storeName;
+    const publish = () => {
+      if (shopData === undefined || storeName === undefined) return;
+      setSnapshot({ uid, shop: { ...DEFAULT_SHOP, ...shopData, name: storeName } });
       setError('');
-    }, () => {
+    };
+    const failed = () => {
       setSnapshot({ uid, shop: DEFAULT_SHOP });
       setError('Shop settings could not be loaded. Check the deployed Firestore rules and your connection.');
-    });
-  }, [uid, isSuperAdmin]);
+    };
+    const stopShop = onSnapshot(tenantDoc(db, 'shop_settings', 'default'), data => {
+      shopData = data.data() || {}; publish();
+    }, failed);
+    const stopStore = onSnapshot(tenantDoc(db, 'stores', currentUser.storeId), data => {
+      storeName = data.data()?.name || ''; publish();
+    }, failed);
+    return () => { stopShop(); stopStore(); };
+  }, [uid, isSuperAdmin, currentUser?.storeId]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   async function saveShop(values) {
     if (!isAdmin) throw new Error('Only this store\'s admin can update shop settings.');
@@ -40,16 +52,6 @@ export function ShopProvider({ children }) {
     const batch = writeBatch(db);
     batch.set(tenantDoc(db, 'shop_settings', 'default'), { ...shop, updatedBy: uid, updatedAt });
     batch.update(tenantDoc(db, 'stores', currentUser.storeId), { name: shop.name });
-    batch.update(tenantDoc(db, 'store_accounts', currentUser.storeId), {
-      shopProfile: {
-        legalName: shop.legalName,
-        email: shop.email,
-        phone: shop.phone,
-        address: shop.address,
-        gstin: shop.gstin,
-      },
-      updatedAt,
-    });
     await batch.commit();
   }
 

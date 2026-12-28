@@ -4,7 +4,6 @@ import {
   doc as firestoreDoc, 
   setDoc, 
   deleteDoc, 
-  getDoc,
   runTransaction,
   query,
   where

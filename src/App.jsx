@@ -5,6 +5,7 @@ import { PageDataScope, usePageDataScope } from './context/PageDataScope';
 import Icon from './components/ui/Icon';
 // src/App.jsx
 import useTabBoundary from './hooks/useTabBoundary';
+import usePreventBareAltMenu from './hooks/usePreventBareAltMenu';
 import { lazy, Suspense, useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -80,7 +81,7 @@ function StoreShell() {
   const [isSidebarCompact, setIsSidebarCompact] = useState(() => {
     return localStorage.getItem('ims_sidebar_compact') === 'true';
   });
-  useEffect(()=>{const query=window.matchMedia('(max-width: 700px)');const resize=()=>setIsSidebarCompact(query.matches);resize();query.addEventListener('change',resize);return()=>query.removeEventListener('change',resize);},[]);
+  useEffect(()=>{const query=window.matchMedia('(max-width: 700px)');const resize=()=>setIsSidebarCompact(query.matches||localStorage.getItem('ims_sidebar_compact')==='true');resize();query.addEventListener('change',resize);return()=>query.removeEventListener('change',resize);},[]);
   const [sidebarWidthResetKey, setSidebarWidthResetKey] = useState(0);
 
   function toggleSidebar() {
@@ -389,6 +390,7 @@ function StoreShell() {
 
 export default function App() {
   useTabBoundary();
+  usePreventBareAltMenu();
   return (
     <ErrorBoundary onReset={() => window.location.reload()}>
       <BrowserRouter>

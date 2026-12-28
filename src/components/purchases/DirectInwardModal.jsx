@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { spotLineIssues } from '../../utils/grnValidation';
 import { publishAction } from '../../hooks/actionFeedback';
 import { emptyReceiptGroup, splitReceiptGroup } from '../../utils/grnDraft';
@@ -44,6 +45,7 @@ export default function DirectInwardModal({ isOpen, onClose }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const completed=useRef(false);
 
+  /* eslint-disable react-hooks/set-state-in-effect -- Reset the inward draft on open and initialize an available supplier. */
   useEffect(() => {
     if (isOpen) {
       completed.current=false;setIsSubmitting(false);
@@ -56,7 +58,9 @@ export default function DirectInwardModal({ isOpen, onClose }) {
       setSuccess('');
     }
   }, [isOpen]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
+  /* eslint-disable react-hooks/set-state-in-effect -- Reset the inward draft on open and initialize an available supplier. */
   useEffect(() => {
     if (isOpen && !supplierId) {
       const firstActive = suppliers.find(s => s.status === 'ACTIVE');
@@ -65,6 +69,7 @@ export default function DirectInwardModal({ isOpen, onClose }) {
       }
     }
   }, [isOpen, supplierId, suppliers]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   if (!isOpen) return null;
 
@@ -192,7 +197,7 @@ export default function DirectInwardModal({ isOpen, onClose }) {
         setError(res.message || 'Failed to complete direct stock intake.');
       }
     } catch (err) {
-      setError(err.message || 'Error processing spot purchase.');
+      setError(userErrorMessage(err, 'Error processing spot purchase.'));
     } finally {
       if(!completed.current)setIsSubmitting(false);
     }
@@ -241,7 +246,7 @@ export default function DirectInwardModal({ isOpen, onClose }) {
               <label className="block text-slate-700 font-semibold mb-1">Vendor Bill / Challan # <span className="text-rose-500">*</span></label>
               <Input maxLength={40}
                 ref={billRef}
-                onKeyDown={nextOnEnter(remarksRef)}
+                onKeyDown={event=>nextOnEnter(remarksRef)(event)}
                 type="text"
                 required
                 placeholder="e.g. MILK-BILL-0941"
@@ -254,7 +259,7 @@ export default function DirectInwardModal({ isOpen, onClose }) {
               <label className="block text-slate-700 font-semibold mb-1">Receiving Remarks</label>
               <Input maxLength={250}
                 ref={remarksRef}
-                onKeyDown={nextOnEnter(searchRef)}
+                onKeyDown={event=>nextOnEnter(searchRef)(event)}
                 type="text"
                 placeholder="e.g. Direct morning delivery"
                 value={notes}

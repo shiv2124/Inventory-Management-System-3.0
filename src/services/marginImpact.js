@@ -1,4 +1,4 @@
-/** Normalize margin editor values. Zero removes an override except for store policy. */
+/** Blank inherits. Only a product override may explicitly use zero. */
 export function normalizeMarginCandidate(scope, raw) {
   let candidate = raw === '' || raw == null ? null : Number(raw);
   if (scope === 'store' && (candidate == null || !Number.isFinite(candidate) || candidate <= 0 || candidate >= 100)) {
@@ -7,7 +7,8 @@ export function normalizeMarginCandidate(scope, raw) {
   if (candidate !== null && (!Number.isFinite(candidate) || candidate < 0 || candidate >= 100)) {
     throw new Error('Minimum margin must be from 0 to less than 100%.');
   }
-  if (scope !== 'store' && candidate === 0) return null;
+  if (scope.startsWith('category_') && candidate !== null && candidate <= 0)
+    throw new Error('Category minimum margin must be greater than 0%. Clear the field to inherit.');
   return candidate;
 }
 

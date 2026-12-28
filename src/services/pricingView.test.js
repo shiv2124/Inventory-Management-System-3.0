@@ -8,7 +8,7 @@ function fixture(){
  const inputs={date:'2026-12-10',policyVersions:{store:{version:'v1',configured:true},__epoch:{version:'e1'}},priceVersions:{tea:{version:1}},
   batches:{tea:{groups:{old:{id:'old',quantity:6},incoming:{id:'incoming',quantity:10}}}},
   receipts:{tea:{layers:{a:{batchId:'old',quantity:6,receivedQuantity:8,poId:'po1',grnId:'grn1',supplierName:'Supplier A',invoiceNumber:'INV-01',expiryDate:'2027-01-01',receivedAt:'2026-12-01'},b:{batchId:'incoming',quantity:10,poId:'po2',grnId:'grn2',supplierName:'Supplier B',invoiceNumber:'INV-02',expiryDate:'2027-02-01',receivedAt:'2026-12-10'}}}},
-  approvals:{tea:{layers:{a:{status:'READY',priceVersion:1,policyStamp:'store:v1',epoch:'e1'},b:{status:'PENDING',reason:'MRP_CONFLICT'}}}}};
+  approvals:{tea:{layers:{a:{status:'READY',scopeIndexed:true,priceVersion:1,policyStamp:'store:v1',epoch:'e1'},b:{status:'PENDING',reason:'MRP_CONFLICT'}}}}};
  const labels={tea:{groups:{old:{mrpPaise:6000,expiryDate:'2027-01-01'},incoming:{mrpPaise:4500,expiryDate:'2027-02-01'}}}};
  const orders=[{id:'po1',poNumber:'PO-1',items:[{productId:'tea',unitCost:40}]},{id:'po2',poNumber:'PO-2',items:[{productId:'tea',unitCost:40}]}];
  const make=(can=()=>true)=>buildPricingView(product,categories,inputs,labels,orders,prices,policies,can);
@@ -27,9 +27,9 @@ test('stock-only viewers get provenance and quantities without cost, MRP or marg
  assert.equal('unitCostPaise' in v.layers[0],false);assert.equal('grossMargin' in v.layers[0],false);assert.equal(v.groups[0].mrpPaise,undefined);
  assert.equal(v.layers[1].issue,'AWAITING_VERIFICATION');
 });
-test('price preview checks all receipts and refuses an MRP conflict',()=>{
+test('price preview keeps lower-MRP receipts pending without blocking other batches',()=>{
  const f=fixture(),preview=previewPrice(f.make(),f.product,'61',f.inputs.date);
- assert.equal(preview.canSave,false);assert.equal(preview.mrpConflict,16);assert.equal(preview.totals.pending,16);
+ assert.equal(preview.canSave,true);assert.equal(preview.mrpConflict,16);assert.equal(preview.totals.pending,16);
  const common=previewPrice(f.make(),f.product,'45',f.inputs.date);
  assert.equal(common.canSave,true);assert.equal(common.totals.sellable,16);assert.equal(common.rows[0].previewMargin.toFixed(2),'11.11');
 });
@@ -38,7 +38,7 @@ test('selling-price confirmation rejects invalid amounts before a save can be re
  const f=fixture();
  for(const candidate of ['',0,-1,'invalid',1000000.01,700000000000000,'1.001'])assert.ok(previewPrice(f.make(),f.product,candidate,f.inputs.date).error,String(candidate));
  assert.equal(previewPrice(f.make(),f.product,1000000,f.inputs.date).error,undefined);
- assert.equal(previewPrice(f.make(),f.product,1000000,f.inputs.date).canSave,false);
+ assert.equal(previewPrice(f.make(),f.product,1000000,f.inputs.date).canSave,true);
 });
 test('lowering price shows old and new receipt quantities that lose the margin check',()=>{
  const f=fixture(),preview=previewPrice(f.make(),f.product,'42',f.inputs.date);
@@ -51,6 +51,19 @@ test('valid but unverified receipts do not masquerade as an actual pricing error
 test('different receipt costs in one batch can produce mixed eligibility',()=>{
  const f=fixture();f.inputs.receipts.tea.layers.b.batchId='old';f.inputs.batches.tea.groups.old.quantity=16;delete f.inputs.batches.tea.groups.incoming;f.orders[1].items[0].unitCost=59;
  const v=f.make();assert.equal(v.groups.length,1);assert.equal(v.groups[0].sellable,6);assert.equal(v.groups[0].pending,10);assert.equal(v.layers[1].issue,'LOW_MARGIN');
+});
+test('damaged physical stock remains tracked without blocking other receipts in the batch',()=>{
+ const f=fixture();
+ f.inputs.receipts.tea.layers.b.batchId='old';
+ f.inputs.receipts.tea.layers.a.damagedQuantity=2;
+ f.inputs.batches.tea.groups.old.quantity=16;
+ delete f.inputs.batches.tea.groups.incoming;
+ const v=f.make();
+ assert.equal(v.groups[0].quantity,16);
+ assert.equal(v.groups[0].blockedQuantity,2);
+ assert.equal(v.groups[0].sellable,4);
+ assert.equal(v.groups[0].pending,10);
+ assert.equal(previewPrice(v,f.product,'45',f.inputs.date).totals.sellable,14);
 });
 test('expired and unallocated stock cannot be made eligible by a price preview',()=>{
  const f=fixture();f.inputs.receipts.tea.layers.b.expiryDate='2020-01-01';f.labels.tea.groups.incoming.expiryDate='2020-01-01';f.product.stockQuantity=18;

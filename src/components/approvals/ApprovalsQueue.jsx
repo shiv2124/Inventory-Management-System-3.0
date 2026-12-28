@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { publishAction } from '../../hooks/actionFeedback';
 import { matchesDetails } from '../../utils/detailSearch';
 import usePaginatedList from '../../hooks/usePaginatedList';
@@ -104,7 +105,7 @@ export default function ApprovalsQueue() {
         publishAction(`${request?.title || 'Request'} approved successfully.`);
       }
     } catch (err) {
-      setActionError(err.message || 'Unable to approve request. Please try again.');
+      setActionError(userErrorMessage(err, 'Unable to approve request. Please try again.'));
     } finally {
       setProcessingId(null);
     }
@@ -139,7 +140,7 @@ export default function ApprovalsQueue() {
       setReason('');
       setReasonError(false);
     } catch (err) {
-      setActionError(err.message || 'Unable to reject request. Please try again.');
+      setActionError(userErrorMessage(err, 'Unable to reject request. Please try again.'));
     } finally {
       setProcessingId(null);
     }

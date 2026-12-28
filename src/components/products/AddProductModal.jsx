@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { brandCategoryIds } from '../../data/catalogPolicy';
 import { finishAction } from '../../hooks/actionFeedback';
 import Form from '../ui/Form';
@@ -14,6 +15,7 @@ import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import CustomSelect from '../common/CustomSelect';
 import AddCategoryModal from './AddCategoryModal';
 import AddBrandModal from './AddBrandModal';
+import { editableStockRotation, STOCK_ROTATIONS } from '../../services/stockRotation';
 
 const UNIT_OPTIONS = [
   { value: 'pcs', label: 'Pieces (pcs)' },
@@ -36,8 +38,6 @@ const GST_OPTIONS = [
 const ROTATION_OPTIONS = [
   { value: 'FIFO', label: 'FIFO (First In, First Out) [Recommended]' },
   { value: 'FEFO', label: 'FEFO (First Expired, First Out) [Perishables]' },
-  { value: 'AVCO', label: 'AVCO (Weighted Average Costing)' },
-  { value: 'LIFO', label: 'LIFO (Last In, First Out) [Bulk Goods]' },
 ];
 
 const INITIAL_FORM_STATE = {
@@ -120,6 +120,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
   const wasOpenRef = useRef(false);
 
   // Pre-fill when editing, or reset when opening clean
+  /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- Initialize the form once when opened; live catalog updates must not overwrite the draft. */
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
       setReturnFocusTarget(null);
@@ -142,7 +143,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
           sellingPrice: productToEdit.sellingPrice !== undefined ? String(productToEdit.sellingPrice) : '',
           gstPercent: productToEdit.gstPercent !== undefined ? productToEdit.gstPercent : 5,
           returnable: productToEdit.returnable !== undefined ? productToEdit.returnable : false,
-          stockRotation: productToEdit.stockRotation || 'FIFO',
+          stockRotation: editableStockRotation(productToEdit.stockRotation),
           stockQuantity: productToEdit.stockQuantity !== undefined ? String(productToEdit.stockQuantity) : '0',
           reorderLevel: productToEdit.reorderLevel !== undefined ? String(productToEdit.reorderLevel) : '10'
         });
@@ -155,9 +156,11 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
     }
     wasOpenRef.current = isOpen;
   }, [isOpen, productToEdit]);
+  /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
 
   useEffect(() => {
     if (!success) return;
+    modalRef.current?.querySelector('.modal-entry-body')?.scrollTo({top:0,behavior:'smooth'});
     const timer = setTimeout(() => setSuccess(''), 4000);
     return () => clearTimeout(timer);
   }, [success]);
@@ -201,6 +204,11 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
     if (canEditDetails && !formData.sku.trim()) {
       setError('Please enter an SKU code.');
       skuRef.current?.focus();
+      return;
+    }
+    if (canEditDetails && !STOCK_ROTATIONS.includes(formData.stockRotation)) {
+      setError('Select FIFO or FEFO for stock rotation.');
+      stockRotationRef.current?.focus();
       return;
     }
 
@@ -292,7 +300,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
         }
       }
     } catch (err) {
-      setError(err.message || 'An unexpected error occurred.');
+      setError(userErrorMessage(err, 'An unexpected error occurred.'));
       setIsSubmitting(false);
     }
   }
@@ -324,19 +332,18 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
               }} />
           </div>
 
+          {/* Scrollable Form Body */}
+          <Form onSubmit={handleSubmit} className="modal-entry-form -mx-6 pt-4 space-y-4 text-xs">
           {/* Notifications */}
           {error && (
-            <div className="mt-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium shrink-0">{"\n              "}<Icon name="alert" />{" "}{error}
+            <div role="alert" className="mt-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium shrink-0">{"\n              "}<Icon name="alert" />{" "}{error}
             </div>
           )}
 
           {success && (
-            <div className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-medium shrink-0">{"\n              "}<Icon name="check" />{" "}{success}
+            <div role="status" className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-medium shrink-0">{"\n              "}<Icon name="check" />{" "}{success}
             </div>
           )}
-
-          {/* Scrollable Form Body */}
-          <Form onSubmit={handleSubmit} className="modal-entry-form -mx-6 pt-4 space-y-4 text-xs">
 
             {/* 1. BASIC IDENTITY */}
             <div className="p-4 bg-slate-50/70 border border-slate-200/70 rounded-xl space-y-3">
@@ -580,11 +587,13 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
                     menuPlacement="floating"
                     onFocus={event => {
                       const form = event.target.closest('form');
-                      if (form) form.scrollTo({ top: form.scrollHeight, behavior: 'auto' });
+                      const body = form?.querySelector('.modal-entry-body');
+                      if (body) body.scrollTo({ top: body.scrollHeight, behavior: 'auto' });
                     }}
                     onOpenChange={open => {
                       const form = modalRef.current?.querySelector('form');
-                      if (open && form) form.scrollTo({ top: form.scrollHeight, behavior: 'auto' });
+                      const body = form?.querySelector('.modal-entry-body');
+                      if (open && body) body.scrollTo({ top: body.scrollHeight, behavior: 'auto' });
                     }}
                     disabled={!canEditDetails}
                     value={formData.stockRotation}

@@ -3,6 +3,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { handleSalesAction } from './sales.js';
+import { handleLargeCheckout } from './largeCheckout.js';
 import { onDocumentWritten, onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { defineSecret, defineString } from 'firebase-functions/params';
@@ -36,6 +37,9 @@ export const salesAction = onCall({ region: 'asia-south1', maxInstances: 10 }, a
   if (!request.auth) throw new HttpsError('unauthenticated', 'Please sign in again.');
   try {
     const db = await databaseForStaff(getFirestore(), request.auth.uid);
+    if (request.data?.action === 'checkout') {
+      return await handleLargeCheckout(db, request.auth.uid, request.data);
+    }
     return await handleSalesAction(db, request.auth.uid, request.data);
   } catch (error) {
     if (error.code && ['invalid-argument', 'permission-denied', 'failed-precondition', 'not-found', 'already-exists'].includes(error.code)) {

@@ -18,9 +18,10 @@ test('store and category previews include fallback users and exclude more-specif
   assert.equal(marginPolicyAffectsProduct('category_milk', product, categories, 'category_dairy'), true);
 });
 
-test('zero clears non-store overrides to reveal the next inherited policy', () => {
-  assert.equal(normalizeMarginCandidate('product_amul-milk', '0'), null);
-  assert.equal(normalizeMarginCandidate('category_milk', 0), null);
+test('product zero is an explicit override and empty values inherit', () => {
+  assert.equal(normalizeMarginCandidate('product_amul-milk', '0'), 0);
+  assert.equal(normalizeMarginCandidate('product_amul-milk', ''), null);
+  assert.throws(() => normalizeMarginCandidate('category_milk', 0), /greater than 0/);
   assert.equal(normalizeMarginCandidate('product_amul-milk', 8), 8);
   assert.throws(() => normalizeMarginCandidate('store', 0), /greater than 0/);
 });

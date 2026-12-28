@@ -31,7 +31,9 @@ export default function SuppliersList({ onOpenAddSupplier, onEditSupplier }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const focusId = new URLSearchParams(useLocation().search).get('focus');
+  /* eslint-disable react-hooks/set-state-in-effect -- Reset filters when navigating to a newly focused record. */
   useEffect(() => { if (focusId) { setSearchQuery(''); setStatusFilter('ALL'); } }, [focusId]); // 'ALL', 'ACTIVE', 'INACTIVE'
+  /* eslint-enable react-hooks/set-state-in-effect */
   const [deleteConfirm, setDeleteConfirm] = useState(null); // supplier object
   const [selectedSupplier, setSelectedSupplier] = useState(null);
   const [feedbackMessage, setFeedbackMessage] = useState(null);
@@ -210,7 +212,7 @@ onChange={e => setSearchQuery(e.target.value)} onClear={() => setSearchQuery('')
                       {can('suppliers_manage') && (
                         <td className="text-right">
                           <div className="flex items-center justify-end gap-1.5">
-                            <ActivationButton isActive={supplier.status === 'ACTIVE'} onClick={async event => {
+                            <ActivationButton confirm isActive={supplier.status === 'ACTIVE'} onClick={async event => {
                               event.stopPropagation();
                               const result = await toggleSupplierStatus(supplier.id);
                               if (result?.success) publishAction(`${supplier.name} ${supplier.status === 'ACTIVE' ? 'deactivated' : 'activated'} successfully.`);

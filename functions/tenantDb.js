@@ -9,6 +9,7 @@ function tenantPath(path, storeId) {
 /** Restrict backend inventory and sales gateways to one verified store namespace. */
 export function tenantDatabase(db, storeId) {
   return {
+    storeId,
     doc: path => db.doc(tenantPath(path, storeId)),
     collection: path => db.collection(tenantPath(path, storeId)),
     runTransaction: (work, options) => db.runTransaction(work, options),

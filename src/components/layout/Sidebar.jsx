@@ -116,11 +116,13 @@ export default function Sidebar({ onQuickAction, isCompact = false, setIsCompact
   }, [flyoutId]);
 
   // Reset to fixed DEFAULT_WIDTH (240px) whenever expanded via Collapse/Expand button
+  /* eslint-disable react-hooks/set-state-in-effect -- Synchronize the sidebar with external route and resize commands. */
   useEffect(() => {
     if (resetWidthKey > 0) {
       setExpandedWidth(DEFAULT_WIDTH);
     }
   }, [resetWidthKey]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // Track the single currently expanded dropdown group (accordion behavior)
   const [openGroupId, setOpenGroupId] = useState(() => {
@@ -131,6 +133,7 @@ export default function Sidebar({ onQuickAction, isCompact = false, setIsCompact
   });
 
   // Automatically expand the parent group containing the active route (and close others)
+  /* eslint-disable react-hooks/set-state-in-effect -- Synchronize the sidebar with external route and resize commands. */
   useEffect(() => {
     const match = SIDEBAR_NAV.find(item =>
       item.children?.some(c => c.path === location.pathname || c.id==='products'&&isProductPricingPath(location.pathname))
@@ -139,6 +142,7 @@ export default function Sidebar({ onQuickAction, isCompact = false, setIsCompact
       setOpenGroupId(match.id);
     }
   }, [location.pathname]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // Mouse Drag Resize Handlers
   useEffect(() => {

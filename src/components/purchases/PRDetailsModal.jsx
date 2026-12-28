@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { publishAction } from '../../hooks/actionFeedback';
 import Form from '../ui/Form';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
@@ -55,8 +56,8 @@ export default function PRDetailsModal({ prId, onClose, onPrepare, onViewOrders,
     try {
       reviewStatus = reviewPRLines(pr, reviews).status;
     } catch (failure) {
-      setError(failure.message);
-      setFieldIssue({ productId: failure.productId, field: failure.field, message: failure.message });
+      setError(userErrorMessage(failure));
+      setFieldIssue({ productId: failure.productId, field: failure.field, message: userErrorMessage(failure) });
       return;
     }
     lock.current = true; setBusy(true);
@@ -68,7 +69,7 @@ export default function PRDetailsModal({ prId, onClose, onPrepare, onViewOrders,
         publishAction(message, { id: prId });
         onCloseRef.current();
       }
-    } catch (failure) { setError(failure.message || 'Unable to save this review. Please try again.'); }
+    } catch (failure) { setError(userErrorMessage(failure, 'Unable to save this review. Please try again.')); }
     finally { lock.current = false; setBusy(false); }
   }
   return <ModalPortal onClose={close}>

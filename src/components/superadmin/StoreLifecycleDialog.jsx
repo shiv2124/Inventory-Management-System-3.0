@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { useRef, useState } from 'react';
 import { auth } from '../../config/firebase';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
@@ -35,7 +36,7 @@ export default function StoreLifecycleDialog({ store, action, onClose, onSuccess
       if (!response.ok) throw new Error(result.message || 'Store operation failed.');
       onSuccess(`${storeName} was ${deleting ? 'deleted' : action === 'activate' ? 'activated' : 'deactivated'}.`);
     } catch (failure) {
-      setError(failure.message || 'Store operation failed. Please retry.');
+      setError(userErrorMessage(failure, 'Store operation failed. Please retry.'));
       setBusy(false);
     }
   }
@@ -54,9 +55,10 @@ export default function StoreLifecycleDialog({ store, action, onClose, onSuccess
       <section ref={ref} className="store-action-dialog" role="dialog" aria-modal="true" aria-labelledby="store-action-title">
         <header><h2 id="store-action-title">{label} store?</h2><ModalCloseButton onClick={() => { if (!busy) onClose(); }} aria-label="Close store action" /></header>
         <form onSubmit={submit}>
-          <p>{action === 'deactivate' ? <>Deactivate <strong>{storeName}</strong>? Store users will lose access until the store is activated.</> :
+          <div className="store-action-body"><p>{action === 'deactivate' ? <>Deactivate <strong>{storeName}</strong>? Store users will lose access until the store is activated.</> :
             <>Activate <strong>{storeName}</strong>? Users suspended with the store will regain access. Individually deactivated users will remain deactivated.</>}</p>
-          {error && <p role="alert" className="field-error">{error}</p>}
+          {error && <p role="alert" className="feedback-error">{error}</p>}
+          </div>
           <footer><button type="button" className="button-secondary" disabled={busy} onClick={onClose}>Cancel</button>
             <button ref={actionRef} type="submit" className="button-primary" disabled={busy}>{busy ? 'Please wait…' : `${label} store`}</button></footer>
         </form>

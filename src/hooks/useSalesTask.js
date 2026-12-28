@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../services/userErrorMessage.js';
 import { useRef, useState } from 'react';
 import { useSales } from './useSales';
 import { useAuth } from '../context/AuthContext';
@@ -27,7 +28,7 @@ export default function useSalesTask(scope = 'page') {
     } catch (failure) {
       if (failure.uncertain) { attempt.current = request; setPending(true); }
       else { attempt.current = null; remember(null); setPending(false); }
-      setError(failure.message);
+      setError(userErrorMessage(failure));
     } finally { busyRef.current = false; setBusyAction(null); }
   }
   return { busy, busyAction, pending, locked: busy || pending, error, notice,

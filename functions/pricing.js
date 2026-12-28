@@ -85,6 +85,7 @@ export async function handleInventoryAction(db, uid, data) {
     const minimum = data.minimum === '' || data.minimum === null ? null : Number(data.minimum);
     if (minimum !== null && (!Number.isFinite(minimum) || minimum < 0 || minimum >= 100)) fail('Minimum margin must be from 0 to less than 100%.', 'invalid-argument');
     if (scope === 'store' && (minimum === null || minimum <= 0)) fail('Store minimum margin must be greater than 0%.', 'invalid-argument');
+    if (scope.startsWith('category_') && minimum !== null && minimum <= 0) fail('Category minimum margin must be greater than 0%.', 'invalid-argument');
     if (scope !== 'store') {
       const kind = scope.startsWith('product_') ? 'products' : 'categories';
       const target = await db.doc(`${kind}/${scope.slice(scope.indexOf('_') + 1)}`).get();
@@ -118,10 +119,14 @@ export async function handleInventoryAction(db, uid, data) {
       const groups=batches.data()?.groups||{},layers=costs.data()?.layers||{},rule=minimumMargin({...product.data(),id:productId},categories,Object.fromEntries(policyRows.map(policy=>[policy.id,policy])));
       if(policyRows.find(policy=>policy.id==='store')?.minimum==null)fail('Set the required store minimum margin in Settings before saving a selling price.');
       for (const group of Object.values(groups)) {
-        if (!(group.quantity > 0) || group.blocked || group.expiryDate && group.expiryDate < today()) continue;
+        const batchLayers=Object.values(layers).filter(layer=>layer.batchId===group.id&&layer.quantity>(layer.damagedQuantity||0));
+        const available=batchLayers.reduce((sum,layer)=>sum+layer.quantity-(layer.damagedQuantity||0),0);
+        if(group.quantity>0&&!Object.values(layers).some(layer=>layer.batchId===group.id))fail('Cannot save this price: a batch is missing receipt details.');
+        if (!(available > 0) || group.blocked || group.expiryDate && group.expiryDate < today()) continue;
         if (!(group.mrpPaise > 0)) fail('Cannot save this price: a remaining sellable batch is missing its printed MRP.');
-        if (pricePaise > group.mrpPaise) fail(`Cannot save this price: ${group.quantity} remaining units have a lower MRP (₹${(group.mrpPaise / 100).toFixed(2)}). Sell or remove those units before raising the price.`);
-        const batchLayers=Object.values(layers).filter(layer=>layer.batchId===group.id&&layer.quantity>0);
+        // A lower-MRP batch remains pricing pending. Other batches may use
+        // the new product price after their own eligibility review.
+        if (pricePaise > group.mrpPaise) continue;
         if(!batchLayers.length||batchLayers.some(layer=>!Number.isSafeInteger(layer.unitCostPaise)||layer.unitCostPaise<=0))fail('Cannot save this price: a remaining sellable batch is missing its purchase cost.');
         if(rule.minimum===null)fail('Cannot save this price until a store minimum margin is set.');
         for(const layer of batchLayers)if(marginPercent(pricePaise,layer.unitCostPaise)+1e-8<rule.minimum)fail(`Cannot save this price: ${group.quantity} remaining units would fall below the ${rule.minimum}% minimum margin. Increase the price or change the applicable margin policy.`);
@@ -159,7 +164,7 @@ async function createPO(db,actor,data) {
   requirePerm(actor,'po_create');requirePerm(actor,'products_view_cost');
   const input=data.order||{},operationId=identifier(data.operationId),supplierId=identifier(input.supplierId);
   if(input.asDraft||input.id)fail('Prepare and submit a new supplier PO. Draft editing is no longer available.');
-  if(!Array.isArray(input.items)||!input.items.length||input.items.length>100)fail('Add valid products, quantities and costs.');
+  if(!Array.isArray(input.items)||!input.items.length||input.items.length>200)fail('Add valid products, quantities and costs.');
   const dateIssue=deliveryDateIssue(input.expectedDeliveryDate);if(dateIssue)fail(dateIssue);
   const seen=new Set(),items=input.items.map(line=>{
     const costIssue=purchaseCostIssue(line.unitCost);if(costIssue)fail(`${line.productName||'Product'}: ${costIssue}`,'invalid-argument');
@@ -180,7 +185,12 @@ async function createPO(db,actor,data) {
     // equality fail because the PR map also contained unitCost/subtotal.
     const receivingItems=items.map(({productId,productName,sku,barcode,orderQty,receivedQty,damagedQty})=>({productId,productName,sku,barcode,orderQty,receivedQty,damagedQty}));
     const patch=reserved?validateBusiness(()=>reservePR(reserved.pr,ref.id,receivingItems)):null;
-    const productSnaps=[];for(const line of items){const productRef=db.doc(`products/${line.productId}`),snap=await tx.get(productRef);if(!snap.exists||snap.data().status!=='ACTIVE')fail('Select active products.');productSnaps.push({ref:productRef,snap,line});}
+    const productRefs=items.map(line=>db.doc(`products/${line.productId}`));
+    const snapshots=await tx.getAll(...productRefs);
+    const productSnaps=items.map((line,index)=>{
+      const snap=snapshots[index];if(!snap.exists||snap.data().status!=='ACTIVE')fail('Select active products.');
+      return {ref:productRefs[index],snap,line};
+    });
     const counterRef=db.doc('counters/po'),counter=await tx.get(counterRef),value=(counter.data()?.value||0)+1;
     const now=new Date().toISOString(),poNumber=`PO-${today().slice(0,4)}-${String(value).padStart(5,'0')}`,status=may(actor,'po_approve')&&!input.requireApproval&&!input.prId?'ORDERED':'PENDING_APPROVAL';
     const po={id:ref.id,poNumber,prId:input.prId||null,prNumber:reserved?.pr.prNumber||null,supplierId,supplierName:supplier.data().name,supplierGstin:supplier.data().gstin||'',paymentTerms:supplier.data().paymentTerms||'Net 15 Days',expectedDeliveryDate:input.expectedDeliveryDate||'',deliveryNotes:[input.directReason?`Direct PO reason: ${String(input.directReason).slice(0,500)}`:'',String(input.deliveryNotes||'').slice(0,1000)].filter(Boolean).join('\n'),items,totalQty:items.reduce((sum,i)=>sum+i.orderQty,0),totalAmount:Math.round(items.reduce((sum,i)=>sum+i.subtotal,0)*100)/100,totalReceivedQty:0,status,createdBy:actor.name||'Purchase Executive',createdByUid:actor.uid,createdAt:now,...(status==='ORDERED'?{approvedBy:actor.name||'Store Manager',approvedByUid:actor.uid,approvedAt:now}:{})};
@@ -248,7 +258,7 @@ async function spotPurchase(db, actor, data) {
   const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') &&
     Number.isFinite(Date.parse(value)) && new Date(value+'T00:00:00Z').toISOString().slice(0,10) === value;
   if (!invoiceNumber || invoiceNumber.length > 40) fail('Enter a valid bill number.');
-  if (!Array.isArray(data.items) || !data.items.length || data.items.length > 100) fail('Add valid products.');
+  if (!Array.isArray(data.items) || !data.items.length || data.items.length > 200) fail('Add valid products.');
   const seen = new Set();
   const lines = data.items.map(item => {
     const productId = identifier(item.productId), quantity = Number(item.quantity), costIssue = purchaseCostIssue(item.unitCost);
@@ -256,7 +266,7 @@ async function spotPurchase(db, actor, data) {
     seen.add(productId);
     if (costIssue) fail(costIssue);
     const unitCostPaise = cents(item.unitCost);
-    if (!Array.isArray(item.expiryGroups) || !item.expiryGroups.length || item.expiryGroups.length > 100) fail('Enter batch details.');
+    if (!Array.isArray(item.expiryGroups) || !item.expiryGroups.length) fail('Enter batch details.');
     const groups = item.expiryGroups.map(group => {
       const qty = Number(group.quantity), mrpPaise = cents(group.mrp);
       const mrpIssue = receiptMrpIssue(group.mrp, item.unitCost);
@@ -282,11 +292,12 @@ async function spotPurchase(db, actor, data) {
     const poId = `spot_${actor.uid}_${operationId}`, poNumber = `SPOT-${year}-${String(poValue).padStart(5,'0')}`;
     const grnNumber = `GRN-${year}-${String(grnValue).padStart(5,'0')}`;
     const prepared = [];
-    for (const line of lines) {
-      const id = line.productId, productRef = db.doc(`products/${id}`), product = await tx.get(productRef);
-      if (!product.exists || product.data().status !== 'ACTIVE') fail('Select active products.');
+    const documents=await tx.getAll(...lines.flatMap(line=>['products','receipt_stock','batch_stock','batch_labels'].map(name=>db.doc(`${name}/${line.productId}`))));
+    for (const [index,line] of lines.entries()) {
+      const id = line.productId, productRef = db.doc(`products/${id}`);
       const stockRef = db.doc(`receipt_stock/${id}`), batchRef = db.doc(`batch_stock/${id}`), labelRef = db.doc(`batch_labels/${id}`);
-      const stock = await tx.get(stockRef), batch = await tx.get(batchRef), labels = await tx.get(labelRef);
+      const [product,stock,batch,labels]=documents.slice(index*4,index*4+4);
+      if (!product.exists || product.data().status !== 'ACTIVE') fail('Select active products.');
       const layers = structuredClone(stock.data()?.layers || {}), groups = structuredClone(batch.data()?.groups || {}), labelGroups = structuredClone(labels.data()?.groups || {});
       const allocations = [];
       for (const group of line.groups) {
@@ -300,11 +311,11 @@ async function spotPurchase(db, actor, data) {
           receivedAt:now, expiryDate:group.expiryDate, grnId:receiptRef.id, grnNumber, poId, poNumber, supplierName:supplier.data().name, invoiceNumber};
         allocations.push({batchId,batchNumber,quantity:group.quantity,expiryDate:group.expiryDate,mrp:group.mrpPaise/100});
       }
-      prepared.push({line, productRef, product:product.data(), stockRef,batchRef,labelRef,layers,groups,labelGroups,allocations});
+      prepared.push({line, productRef, product:product.data(), hadDamage:stock.data()?.hasDamage===true, stockRef,batchRef,labelRef,layers,groups,labelGroups,allocations});
     }
     const items = prepared.map(p => ({productId:p.line.productId,productName:p.product.name,sku:p.product.sku || '',barcode:p.product.barcode || '',
       orderQty:p.line.quantity,receivedQty:p.line.quantity,damagedQty:0,unitCost:p.line.unitCostPaise/100,subtotal:p.line.quantity*p.line.unitCostPaise/100}));
-    const publicItems = items.map(({unitCost,subtotal,...item}) => item);
+    const publicItems = items.map(item => Object.fromEntries(Object.entries(item).filter(([key]) => !['unitCost','subtotal'].includes(key))));
     const totalQty = items.reduce((s,i)=>s+i.orderQty,0);
     const po = {id:poId,spotReceiptId:receiptRef.id,poNumber,supplierId,supplierName:supplier.data().name,supplierGstin:supplier.data().gstin || '',
       paymentTerms:'Cash on Delivery',expectedDeliveryDate:invoiceDate,deliveryNotes:'Direct spot purchase',items,receivingItems:publicItems,
@@ -313,17 +324,17 @@ async function spotPurchase(db, actor, data) {
     const operation = {type:'GRN',id:receiptRef.id};
     for (const p of prepared) {
       const id=p.line.productId, quantity=(Number(p.product.stockQuantity)||0)+p.line.quantity;
-      tx.set(p.stockRef,{productId:id,layers:p.layers,quantity:Object.values(p.layers).reduce((s,l)=>s+l.quantity,0),lastOperation:operation,updatedAt:now});
+      tx.set(p.stockRef,{productId:id,layers:p.layers,quantity:Object.values(p.layers).reduce((s,l)=>s+l.quantity,0),lastOperation:operation,updatedAt:now,...(p.hadDamage?{hasDamage:true}:{})});
       tx.set(p.batchRef,{productId:id,groups:p.groups,quantity:Object.values(p.groups).reduce((s,g)=>s+g.quantity,0),lastOperation:operation,updatedAt:now});
       tx.set(p.labelRef,{productId:id,groups:p.labelGroups});
       tx.update(p.productRef,{stockQuantity:quantity,lastStockOperation:operation,updatedAt:now});
       tx.set(db.doc(`receipt_pricing_requests/${id}`),{productId:id,productName:p.product.name,status:'PENDING',reason:'RECEIPT_PRICING_REVIEW',updatedAt:now});
       tx.create(db.doc(`stock_movements/${receiptRef.id}_${id}`),{productId:id,productName:p.product.name,deltaQuantity:p.line.quantity,balanceAfter:quantity,
         type:'PURCHASE_INWARD',referenceId:grnNumber,userId:actor.uid,userName:actor.name || 'Staff',createdAt:now,
-        batchAllocations:p.allocations.map(({mrp,...allocation})=>allocation)});
+        batchAllocations:p.allocations.map(allocation=>Object.fromEntries(Object.entries(allocation).filter(([key])=>key!=='mrp')))});
     }
     const receivedItems=prepared.map(p=>({productId:p.line.productId,productName:p.product.name,receivedQty:p.line.quantity,damagedQty:0,
-      batchAllocations:p.allocations.map(({mrp,...allocation})=>allocation)}));
+      batchAllocations:p.allocations.map(allocation=>Object.fromEntries(Object.entries(allocation).filter(([key])=>key!=='mrp')))}));
     tx.create(db.doc(`purchase_orders/${poId}`),po);
     tx.create(db.doc(`purchase_order_receiving/${poId}`),{id:poId,poNumber,supplierId,supplierName:po.supplierName,items:publicItems,
       totalQty,totalReceivedQty:totalQty,status:'COMPLETED',createdAt:now,createdByUid:actor.uid});
@@ -344,7 +355,7 @@ async function receive(db, actor, data) {
   if (db.redactsPurchaseCosts && !may(actor, 'products_view_cost')) fail('Receiving requires the products_view_cost permission so MRP can be checked against the purchase cost. Ask an administrator to add this permission to your receiving role.', 'permission-denied');
   const operationId = identifier(data.operationId), poId = identifier(data.poId);
   if (!String(data.invoiceNumber || '').trim()) fail('Enter the supplier invoice number.');
-  if (!Array.isArray(data.receivedItems) || !data.receivedItems.length || data.receivedItems.length > 100) fail('Enter delivered products.');
+  if (!Array.isArray(data.receivedItems) || !data.receivedItems.length || data.receivedItems.length > 200) fail('Enter delivered products.');
   return transactionFor(db,actor,async tx => {
     const grnRef = db.doc(`goods_receipts/${actor.uid}_${operationId}`), previous = await tx.get(grnRef);
     if (previous.exists) return { success: true, grnNumber: previous.data().grnNumber, message: 'This delivery was already recorded.' };
@@ -358,8 +369,11 @@ async function receive(db, actor, data) {
     const now = new Date().toISOString(), grnNumber = `GRN-${today().slice(0,4)}-${String((counter.data()?.value || 0) + 1).padStart(5,'0')}`;
     const progress = validateBusiness(() => receiptProgress(po.items, data.receivedItems));
     const seen = new Set(), prepared = [];
-    for (const input of data.receivedItems) {
-      const productId = identifier(input.productId), order = po.items.find(i => i.productId === productId);
+    const ordersByProduct=new Map(po.items.map(item=>[item.productId,item]));
+    const receiptRefs=data.receivedItems.flatMap(input=>['products','batch_stock','inventory_costs','retail_prices','pricing_requests'].map(name=>db.doc(`${name}/${identifier(input.productId)}`)));
+    const receiptDocs=await tx.getAll(...receiptRefs);
+    for (const [index,input] of data.receivedItems.entries()) {
+      const productId = identifier(input.productId), order = ordersByProduct.get(productId);
       if (!order || seen.has(productId)) fail('Invalid or repeated product.'); seen.add(productId);
       if (purchaseCostIssue(order.unitCost)) fail('The PO purchase cost is unavailable or invalid. Ask a purchasing manager to verify the PO before receiving this delivery.');
       const accepted = Number(input.receivedQty || 0), damaged = Number(input.damagedQty || 0);
@@ -376,8 +390,8 @@ async function receive(db, actor, data) {
       const groups = [...rawGroups.reduce((map,group)=>{const previous=map.get(group.id);map.set(group.id,{...group,quantity:(previous?.quantity||0)+group.quantity});return map;},new Map()).values()];
       if (groups.reduce((sum,g) => sum+g.quantity,0) !== accepted) fail('Expiry quantities must equal accepted quantity.');
       const productRef = db.doc(`products/${productId}`), batchRef = db.doc(`batch_stock/${productId}`), costRef = db.doc(`inventory_costs/${productId}`);
-      const product = await tx.get(productRef), existing = await tx.get(batchRef), cost = await tx.get(costRef), price = await tx.get(db.doc(`retail_prices/${productId}`));
-      const requestRef = db.doc(`pricing_requests/${productId}`), request = await tx.get(requestRef);
+      const [product,existing,cost,price,request]=receiptDocs.slice(index*5,index*5+5);
+      const requestRef = db.doc(`pricing_requests/${productId}`);
       if (!product.exists) fail('A delivered product no longer exists.');
       const nextGroups = structuredClone(existing.data()?.groups || {}), nextLayers = structuredClone(cost.data()?.layers || {});
       const allocations = [];

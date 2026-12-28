@@ -14,6 +14,8 @@ import { handleInventoryAction } from '../functions/pricing.js';
 import { handleSalesAction } from '../functions/sales.js';
 import { tenantDatabase } from '../functions/tenantDb.js';
 import { createSparkGateway } from '../src/services/sparkGateway.js';
+import { handleLargeCheckout } from '../functions/largeCheckout.js';
+import { guardShard } from '../src/services/sparkSchema.js';
 
 const projectId='demo-pulsestore-rules';
 const host=process.env.FIRESTORE_EMULATOR_HOST||'127.0.0.1:8185';
@@ -162,7 +164,8 @@ test('stock adjustment transaction still updates quantity and ledger',async()=>{
 test('POS cashier completes an atomic sale under Spark rules',async()=>{
   const uid='pos-only',saleId=`${uid}_pos-rule-smoke-1`,sessionId=`${uid}_pos-rule-session`;
   const now=new Date().toISOString(),epoch='smoke-epoch',shard='3';
-  await seed(`margin_policy_versions/__epoch`,{version:epoch,configured:false});
+  await seed(`margin_policy_versions/__epoch`,{version:epoch,configured:false,scopeChanges:{},changedScope:''});
+  await seed('margin_policy_versions/store',{version:'smoke-policy',configured:true});
   const products=Array.from({length:3},(_,index)=>({productId:`pos-rule-smoke-${index}`,batchId:`smoke-batch-${index}`,layerId:`smoke-layer-${index}`}));
   const guardProducts={};
   for(const [index,{productId,batchId,layerId}] of products.entries()){
@@ -172,11 +175,12 @@ test('POS cashier completes an atomic sale under Spark rules',async()=>{
     await seed(`retail_prices/${productId}`,{pricePaise:4500,version:1});
     await seed(`batch_stock/${productId}`,{productId,groups:{[batchId]:{id:batchId,quantity:22}},quantity:22,lastOperation:{type:'GRN',id:'old-grn'},updatedAt:now});
     await seed(`receipt_stock/${productId}`,{productId,layers:{[layerId]:{batchId,quantity:22}},quantity:22,lastOperation:{type:'GRN',id:'old-grn'},updatedAt:now});
-    guardProducts[productId]={pricePaise:4500,priceVersion:'v1',epoch,layers:{[layerId]:{status:'READY',batchId,priceVersion:'v1',epoch,expiresAt:Date.now()+3600000,minimumSalePricePaise:4000}}};
+    guardProducts[productId]={pricePaise:4500,priceVersion:'v1',epoch,scopeIndexed:true,categoryId:'root',departmentId:'root',scopeRoot:'root',isSubcategory:false,layers:{[layerId]:{status:'READY',batchId,priceVersion:'v1',epoch,policyScope:'store',policyStamp:'store:smoke-policy',expiresAt:Date.now()+3600000,minimumSalePricePaise:4000}}};
   }
   await seed(`spark_sale_guards/${shard}`,{products:guardProducts});
   await seed(`register_sessions/${sessionId}`,{id:sessionId,cashierUid:uid,status:'OPEN',openingPaise:50000,cashSalesPaise:0,cashRefundsPaise:0,cashInPaise:0,cashOutPaise:0});
   const lines=products.map(({productId,batchId,layerId})=>({productId,quantityMilli:1000,basePricePaise:4500,unitPricePaise:4500,discountPaise:0,grossPaise:4500,totalPaise:4500,batchAllocations:[{layerId,batchId,quantity:1}]}));
+  const makeSaleBatch=(cashPaise,electronicPaise)=>{
   const batch=writeBatch(posOnly);
   for(let index=0;index<products.length;index++){
     const {productId,batchId,layerId}=products[index];
@@ -184,14 +188,16 @@ test('POS cashier completes an atomic sale under Spark rules',async()=>{
     batch.update(doc(posOnly,'batch_stock',productId),{quantity:21,groups:{[batchId]:{id:batchId,quantity:21}},lastOperation:{type:'SALE',id:saleId},updatedAt:now});
     batch.update(doc(posOnly,'receipt_stock',productId),{quantity:21,layers:{[layerId]:{batchId,quantity:21}},lastOperation:{type:'SALE',id:saleId},updatedAt:now});
   }
-  batch.set(doc(posOnly,'sales',saleId),{id:saleId,number:'SALE-2026-000003',cashierUid:uid,sessionId,productIds:products.map(item=>item.productId),lineByProduct:Object.fromEntries(lines.map(line=>[line.productId,line])),lines,totalPaise:13500,payment:{cashPaise:13500,electronicPaise:0},status:'COMPLETED',createdAt:now});
+  batch.set(doc(posOnly,'sales',saleId),{id:saleId,number:'SALE-2026-000003',cashierUid:uid,sessionId,productIds:products.map(item=>item.productId),lineByProduct:Object.fromEntries(lines.map(line=>[line.productId,line])),lines,totalPaise:13500,payment:{cashPaise,electronicPaise},status:'COMPLETED',createdAt:now});
   for(const line of lines)batch.set(doc(posOnly,'sale_items',`${saleId}_${line.productId}`),{saleId,productId:line.productId,line});
-  batch.update(doc(posOnly,'register_sessions',sessionId),{cashSalesPaise:13500,lastOperation:{type:'SALE',id:saleId}});
-  await batch.commit();
+  batch.update(doc(posOnly,'register_sessions',sessionId),{cashSalesPaise:cashPaise,lastOperation:{type:'SALE',id:saleId}});
+  return batch;};
+  await denied(makeSaleBatch(-100,13600).commit());
+  await makeSaleBatch(13500,0).commit();
   await setDoc(doc(posOnly,'sale_costs',saleId),{allocations:Object.fromEntries(products.map(({productId,batchId,layerId})=>[productId,[{layerId,batchId,quantity:1}]]))});
   for(let index=0;index<products.length;index++){
     const {productId}=products[index];
-    await setDoc(doc(posOnly,'stock_movements',`${saleId}_${index}`),{id:`${saleId}_${index}`,productId,productName:'Smoke product',deltaQuantity:-1,balanceAfter:21,type:'SALE',reason:`Sale ${saleId}`,referenceId:saleId,userId:uid,userName:'Cashier',createdAt:now});
+    await setDoc(doc(posOnly,'stock_movements',`${saleId}_${productId}`),{id:`${saleId}_${productId}`,productId,productName:'Smoke product',deltaQuantity:-1,balanceAfter:21,type:'SALE',reason:`Sale ${saleId}`,referenceId:saleId,userId:uid,userName:'Cashier',createdAt:now});
     assert.equal((await getDoc(doc(posOnly,'products',productId))).data().stockQuantity,21);
   }
   assert.equal((await getDoc(doc(posOnly,'sales',saleId))).data().totalPaise,13500);
@@ -302,4 +308,45 @@ test('multi-category brand proposal can be independently approved',async()=>{
   batch.update(doc(checker,'approvals',ticket.id),{status:'APPROVED',approvedBy:'checker',approverName:'Checker',resolvedAt:'2026-12-09'});
   writeSummary(batch,checker,{...ticket,status:'APPROVED'});
   await batch.commit();
+});
+
+test('register opening rejects fabricated balances and unlinked ledger entries',async()=>{
+  const batch=writeBatch(cashier), session='cashier_invalid_open';
+  batch.set(doc(cashier,'register_sessions',session),{id:session,cashierUid:'cashier',status:'OPEN',openingPaise:0,cashSalesPaise:-100,cashRefundsPaise:0,cashInPaise:0,cashOutPaise:0});
+  batch.set(doc(cashier,'register_owners','cashier'),{sessionId:session});
+  await denied(batch.commit());
+  for(const type of ['SALE','PURCHASE_INWARD']){
+    await denied(setDoc(doc(cashier,'stock_movements','fake-'+type),{id:'fake-'+type,productId:'public',deltaQuantity:-1,balanceAfter:22,type,referenceId:'missing',userId:'cashier',receiptId:'missing'}));
+  }
+});
+
+test('trusted checkout supports 105 products and preserves receipt stock and store identity',async()=>{
+  const db=tenantDatabase(adminDb,storeId);
+  if(!(await db.doc('margin_policy_versions/__epoch').get()).exists)await seed('margin_policy_versions/__epoch',{version:'bulk-epoch'});
+  const epoch=(await db.doc('margin_policy_versions/__epoch').get()).data().version;
+  const guards={}, lines=[];
+  for(let i=0;i<105;i++){
+    const id='big-'+i, batchId='batch-'+i, layerId='layer-'+i, now='2026-12-01T00:00:00.000Z';
+    await seed('products/'+id,{...zeroProduct(id),stockQuantity:10});
+    await seed('retail_prices/'+id,{pricePaise:4500,version:'v1'});
+    await seed('pricing_versions/'+id,{version:'v1'});
+    await seed('batch_stock/'+id,{productId:id,quantity:10,groups:{[batchId]:{id:batchId,quantity:10}}});
+    await seed('batch_labels/'+id,{productId:id,groups:{[batchId]:{id:batchId,batchNumber:'B'+i,mrpPaise:5000,expiryDate:'2099-12-31'}}});
+    await seed('receipt_stock/'+id,{productId:id,quantity:10,layers:{[layerId]:{batchId,quantity:10,receivedAt:now,expiryDate:'2099-12-31',costSource:'EXISTING_STOCK_SETUP'}}});
+    await seed('product_costs/'+id,{openingCosts:{[layerId]:{unitCostPaise:4000}}});
+    (guards[guardShard(id)]??={})[id]={epoch,priceVersion:'v1',scopeIndexed:true,layers:{[layerId]:{status:'READY',batchId,epoch,priceVersion:'v1',expiresAt:Date.now()+3600000,minimumSalePricePaise:4400}}};
+    lines.push({productId:id,quantity:1,expectedPricePaise:4500,unitPricePaise:4500,discountPaise:0});
+  }
+  for(const [shard,products] of Object.entries(guards))await seed('spark_sale_guards/'+shard,{products});
+  await seed('register_sessions/pos-only_big',{id:'pos-only_big',cashierUid:'pos-only',status:'OPEN',openingPaise:0,cashSalesPaise:0,cashRefundsPaise:0,cashInPaise:0,cashOutPaise:0});
+  await seed('register_owners/pos-only',{sessionId:'pos-only_big'});
+  const request={action:'checkout',operationId:'big-sale',lines,payment:{cashPaise:472500,cashTenderedPaise:472500}};
+  const result=await handleLargeCheckout(db,'pos-only',request);
+  assert.equal(result.sale.lines.length,105);
+  assert.equal(result.sale.shop.name,'Rules test store');
+  for(const line of lines){
+    assert.equal((await db.doc('receipt_stock/'+line.productId).get()).data().quantity,9);
+    assert.equal((await db.doc('products/'+line.productId).get()).data().stockQuantity,9);
+  }
+  assert.equal((await handleLargeCheckout(db,'pos-only',request)).saleId,result.saleId);
 });

@@ -1,12 +1,16 @@
+import { userErrorMessage } from '../../services/userErrorMessage.js';
 import Form from '../ui/Form';
 import { MarginPolicyEditor } from '../products/PricingControls';
 import Input from '../ui/Input';
 import PageHeader from '../patterns/PageHeader';
 import Button from '../ui/Button';
+import {publishAction} from '../../hooks/actionFeedback';
 import { useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useShop } from '../../hooks/useShop';
 import { normalizeShopInput, shopFieldError } from '../../utils/shopValidation';
+import FieldErrorNotice from '../ui/FieldErrorNotice';
+import {focusInvalidField} from '../../utils/fieldVisibility';
 
 const FIELDS = [
   ['name', 'Shop name', 'text', 100],
@@ -23,6 +27,7 @@ function ShopForm({ shop, saveShop, loadError }) {
   const [feedback, setFeedback] = useState(null);
   const [errors, setErrors] = useState({});
   const fieldRefs = useRef({});
+  const errorAnchor = useRef(null);
 
   function changeField(key, value) {
     setValues(previous => ({ ...previous, [key]: normalizeShopInput(key, value) }));
@@ -36,7 +41,7 @@ function ShopForm({ shop, saveShop, loadError }) {
     event.preventDefault();
     const message = shopFieldError(key, values[key]);
     setErrors(previous => ({ ...previous, [key]: message }));
-    if (message) return;
+    if (message) {errorAnchor.current=fieldRefs.current[key];setFeedback({message});return;}
     fieldRefs.current[FIELD_ORDER[FIELD_ORDER.indexOf(key) + 1]]?.focus();
   }
 
@@ -47,17 +52,19 @@ function ShopForm({ shop, saveShop, loadError }) {
     setErrors(validationErrors);
     const firstInvalid = FIELD_ORDER.find(key => validationErrors[key]);
     if (firstInvalid) {
-      setFeedback(null);
-      fieldRefs.current[firstInvalid]?.focus();
+      errorAnchor.current=fieldRefs.current[firstInvalid];
+      setFeedback({message:validationErrors[firstInvalid]});
+      focusInvalidField(errorAnchor.current);
       return;
     }
     setSaving(true);
     setFeedback(null);
     try {
       await saveShop(values);
-      setFeedback({ success: true, message: 'Shop settings saved.' });
+      publishAction('Shop settings saved.');
     } catch (error) {
-      setFeedback({ success: false, message: error.message || 'Unable to save shop settings.' });
+      errorAnchor.current=fieldRefs.current.submit;
+      setFeedback({ success: false, message: userErrorMessage(error, 'Unable to save shop settings.') });
     } finally {
       setSaving(false);
     }
@@ -67,17 +74,17 @@ function ShopForm({ shop, saveShop, loadError }) {
     <Form onSubmit={submit} noValidate className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5 min-w-0">
       <div><h3 className="font-semibold text-slate-900">Company & shop details</h3><p className="text-xs text-slate-500 mt-1">Used in your shop identity and purchase order documents.</p></div>
       {loadError && <p role="alert" className="text-sm text-rose-700">{loadError}</p>}
-      {feedback && <p role="status" className={`rounded-xl border px-4 py-3 text-sm ${feedback.success ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-rose-200 bg-rose-50 text-rose-700'}`}>{feedback.message}</p>}
+      {feedback && <FieldErrorNotice anchorRef={errorAnchor} message={feedback.message}/>}
       <div className="grid sm:grid-cols-2 gap-5">
         {FIELDS.map(([key, label, type, maxLength]) => (
           <label key={key} className="block text-xs font-medium text-slate-700">
-            {label}{['name', 'phone', 'gstin'].includes(key) && <span className="text-rose-500"> *</span>}
+            {label}{key==='name' && <span className="text-rose-500"> *</span>}
             <Input
               ref={element => { fieldRefs.current[key] = element; }}
               name={key}
               autoFocus={key === 'name'}
               type={type}
-              required={['name', 'phone', 'gstin'].includes(key)}
+              required={key==='name'}
               maxLength={maxLength}
               minLength={key === 'phone' ? 10 : key === 'gstin' ? 15 : undefined}
               inputMode={key === 'phone' ? 'numeric' : undefined}
@@ -90,7 +97,7 @@ function ShopForm({ shop, saveShop, loadError }) {
               onKeyDown={event => nextOnEnter(event, key)}
 
             />
-            {errors[key] && <span id={`${key}-error`} role="alert" className="block mt-1 text-rose-600">{errors[key]}</span>}
+            {errors[key] && <span id={`${key}-error`} className="sr-only">{errors[key]}</span>}
           </label>
         ))}
         <label className="block text-xs font-medium text-slate-700 sm:col-span-2">

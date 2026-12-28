@@ -34,7 +34,7 @@ async function activeSession(tx, db, uid) {
   return { ref, data: snap.data() };
 }
 function cartLines(input) {
-  if (!Array.isArray(input) || !input.length || input.length > 100) fail('A bill must contain between 1 and 100 different products.');
+  if (!Array.isArray(input) || !input.length) fail('A bill must contain at least one product.');
   const lines = input.map(line => ({ productId: id(line.productId), quantityMilli: milli(line.quantity), expectedPricePaise: integer(line.expectedPricePaise), unitPricePaise: integer(line.unitPricePaise), discountPaise: integer(line.discountPaise || 0), overrideReason: text(line.overrideReason, 250) }));
   if (new Set(lines.map(line => line.productId)).size !== lines.length) fail('Combine repeated products into one bill line.');
   return lines;
@@ -134,6 +134,7 @@ export async function handleSalesAction(db, uid, data) {
       const allocationPlans = [];
 
       const shop = await tx.get(db.doc('shop_settings/default'));
+      const store = db.storeId ? await tx.get(db.doc(`stores/${db.storeId}`)) : null;
       const year = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 4);
       const counterRef = db.doc(`counters/sales_${year}`);
       const counter = await tx.get(counterRef);
@@ -153,11 +154,8 @@ export async function handleSalesAction(db, uid, data) {
         const basePricePaise = retail[index].data()?.pricePaise;
         if (!Number.isSafeInteger(basePricePaise) || basePricePaise <= 0) fail('Product price is invalid.', 'failed-precondition');
         if (input.expectedPricePaise !== basePricePaise) fail(`${product.name}'s price changed. Remove and add it again.`, 'failed-precondition');
-        if (input.unitPricePaise !== basePricePaise) {
-          requirePermission(actor, 'pos_price_override');
-          if (!input.overrideReason) fail('Enter the reason for the price override.');
-        }
-        if (input.discountPaise) requirePermission(actor, 'pos_discount');
+        if (input.unitPricePaise !== basePricePaise) fail('Use the approved selling price.');
+        if (input.discountPaise) fail('Manual POS discounts are not available.');
         const grossPaise = Math.round(input.unitPricePaise * input.quantityMilli / 1000);
         if (input.discountPaise > grossPaise) fail('Discount exceeds line value.');
         const totalPaise = grossPaise - input.discountPaise;
@@ -166,8 +164,6 @@ export async function handleSalesAction(db, uid, data) {
         const stockMilli = Math.round((Number(product.stockQuantity) || 0) * 1000);
         if (stockMilli < input.quantityMilli) fail(`Insufficient stock for ${product.name}. Available: ${stockMilli / 1000}.`, 'failed-precondition');
         const groups = batchSnaps[index].data()?.groups || {}, layers = costSnaps[index].data()?.layers || {};
-        // An override must not bypass the single-price/MRP guard by skipping older packs.
-        if (Object.values(groups).some(group => group.quantity > 0 && group.mrpPaise > 0 && input.unitPricePaise > group.mrpPaise)) fail('Selling price exceeds the MRP of remaining stock. Review the product price before checkout.');
         const unitNet = Math.floor(totalPaise * 1000 / input.quantityMilli);
         const allocations = allocateSale(groups, layers, input.quantityMilli / 1000, unitNet, minimumMargin(product,categories,policies), new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}), product.stockRotation);
         allocationPlans.push(allocations);
@@ -176,7 +172,7 @@ export async function handleSalesAction(db, uid, data) {
       const totalPaise = integer(lines.reduce((sum, line) => sum + line.totalPaise, 0));
       const tender = payment(data.payment || {}, totalPaise);
       const saleId = `${uid}_${operationId}`;
-      const sale = { id: saleId, number: `SALE-${year}-${String(sequence).padStart(6, '0')}`, cashierUid: uid, cashierName: actor.name || 'Staff', sessionId: session.ref.id, customer: text(data.customer, 100), lines, totalPaise, taxPaise: lines.reduce((s, l) => s + l.taxPaise, 0), discountPaise: lines.reduce((s, l) => s + l.discountPaise, 0), refundedPaise: 0, payment: tender, status: 'COMPLETED', createdAt: now, shop: shop.exists ? shop.data() : { name: 'PulseStore' } };
+      const sale = { id: saleId, number: `SALE-${year}-${String(sequence).padStart(6, '0')}`, cashierUid: uid, cashierName: actor.name || 'Staff', sessionId: session.ref.id, customer: text(data.customer, 100), lines, totalPaise, taxPaise: lines.reduce((s, l) => s + l.taxPaise, 0), discountPaise: lines.reduce((s, l) => s + l.discountPaise, 0), refundedPaise: 0, payment: tender, status: 'COMPLETED', createdAt: now, shop: { ...(shop.exists ? shop.data() : {}), name: store?.data()?.name || (shop.exists && shop.data().name) || 'PulseStore' } };
       tx.set(counterRef, { value: sequence, updatedAt: now });
       products.forEach((snap, index) => {
         const balance = (Math.round((Number(snap.data().stockQuantity) || 0) * 1000) - lines[index].quantityMilli) / 1000;

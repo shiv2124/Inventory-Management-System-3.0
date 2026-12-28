@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import SuccessNotice from '../components/ui/SuccessNotice';
 
+// eslint-disable-next-line react-refresh/only-export-components -- Shared provider hooks and action helpers intentionally live with their UI module.
 export function publishAction(message, options = {}) {
   if (message) window.dispatchEvent(new CustomEvent('pulse:action-success', { detail: { message, ...options } }));
 }
 
+// eslint-disable-next-line react-refresh/only-export-components -- Shared provider hooks and action helpers intentionally live with their UI module.
 export function finishAction({ message, onClose, onSaved, onSuccess, item }) {
   if (onSaved) onSaved({ message, item });
   else if (onSuccess) onSuccess(item);
@@ -25,6 +27,7 @@ export default function ActionNotice() {
       if (id) navigate({ pathname: destination, search: '?focus=' + encodeURIComponent(id) });
       else if (path && path !== location.pathname) navigate(path);
       setNotice({ message, path: destination, id });
+      window.requestAnimationFrame(() => document.querySelector('.page-viewport')?.scrollTo({top:0,behavior:'smooth'}));
       clearTimeout(timer.current);
       timer.current = setTimeout(() => {
         setNotice(null);

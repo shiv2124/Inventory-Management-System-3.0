@@ -52,9 +52,6 @@ export default function PurchasesDashboard({ viewMode = 'ORDERS' }) {
   const [urlParams, setUrlParams] = useSearchParams();
   function closeLinked(kind){const next=new URLSearchParams(urlParams);next.delete(kind);setUrlParams(next);}
   const focusId = urlParams.get('focus');
-  useEffect(() => {
-    if (focusId) { setPRSearch(''); setPRStatus('ALL'); setSearchQuery(''); setStatusFilter('ALL'); setReceivingSearch(''); setReceivingStatus('ALL'); }
-  }, [focusId]);
   const scopedPRId = viewMode === 'ORDERS' ? urlParams.get('pr') : null;
   function viewPROrders(pr) { setPreparingPRId(null); setDetailsPRId(null); navigate('/purchases/orders?pr=' + encodeURIComponent(pr.id)); }
 
@@ -64,6 +61,11 @@ export default function PurchasesDashboard({ viewMode = 'ORDERS' }) {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [receivingSearch, setReceivingSearch] = useState('');
   const [receivingStatus, setReceivingStatus] = useState('ALL');
+  /* eslint-disable react-hooks/set-state-in-effect -- Reset filters when navigating to a newly focused record. */
+  useEffect(() => {
+    if (focusId) { setPRSearch(''); setPRStatus('ALL'); setSearchQuery(''); setStatusFilter('ALL'); setReceivingSearch(''); setReceivingStatus('ALL'); }
+  }, [focusId]);
+  /* eslint-enable react-hooks/set-state-in-effect */
   const [feedback, setFeedback] = useState(null);
   const feedbackTimer=useRef(null),feedbackNode=useRef(null);
   useEffect(()=>()=>clearTimeout(feedbackTimer.current),[]);
@@ -321,7 +323,7 @@ export default function PurchasesDashboard({ viewMode = 'ORDERS' }) {
                       </td>
 
                       <td >
-                        <p className="font-semibold">{pr.items?.length || 0} products · {pr.totalQty} units requested</p>
+                        <p className="font-semibold">{pr.items?.length || 0} {pr.items?.length === 1 ? 'product' : 'products'} · {pr.totalQty} {Number(pr.totalQty) === 1 ? 'unit' : 'units'} requested</p>
                         <p className="text-xs text-slate-500 max-w-xs truncate">{(pr.items || []).slice(0, 2).map(item => item.productName).join(', ')}{pr.items?.length > 2 ? ' +' + (pr.items.length - 2) + ' more' : ''}</p>
                       </td>
 

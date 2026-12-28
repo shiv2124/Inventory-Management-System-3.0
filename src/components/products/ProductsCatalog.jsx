@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { brandCategoryIds, suggestedBrandCategoryIds } from '../../data/catalogPolicy';
 import { matchesDetails, productDetailValues } from '../../utils/detailSearch';
 import { publishAction } from '../../hooks/actionFeedback';
@@ -21,6 +22,7 @@ import FilterSelect from '../ui/FilterSelect';
 import SearchInput from '../ui/SearchInput';
 import PageHeader from '../patterns/PageHeader';
 import Button from '../ui/Button';
+import ConfirmActionButton from '../ui/ConfirmActionButton';
 import { isApprovedPR, prAllocation } from '../../utils/prAllocation';
 // src/components/products/ProductsCatalog.jsx
 import { useState, useMemo, useEffect } from 'react';
@@ -58,9 +60,11 @@ export default function ProductsCatalog({ viewMode = 'PRODUCTS' }) {
   const [selectedDeptFilter, setSelectedDeptFilter] = useState('ALL');
   const [selectedBrandFilter, setSelectedBrandFilter] = useState('ALL');
   const [showArchived, setShowArchived] = useState(false);
+  /* eslint-disable react-hooks/set-state-in-effect -- Reset filters when navigating to a newly focused record. */
   useEffect(() => {
     if (focusId) { setSearchQuery(''); setSelectedDeptFilter('ALL'); setSelectedBrandFilter('ALL'); setShowArchived(false); }
   }, [focusId]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
   const [isAddDeptOpen, setIsAddDeptOpen] = useState(false);
@@ -99,7 +103,7 @@ export default function ProductsCatalog({ viewMode = 'PRODUCTS' }) {
           const result = await editBrand(brand.id, { name: brand.name, categoryIds: ids });
           if (result.success) updated++;
           else errors.push(`${brand.name}: ${result.message}`);
-        } catch (error) { errors.push(`${brand.name}: ${error.message}`); }
+        } catch (error) { errors.push(`${brand.name}: ${userErrorMessage(error)}`); }
       }
       if (updated) publishAction(`Categories updated for ${updated} brands.`);
       if (errors.length) setActionError(errors.join(' · '));
@@ -234,7 +238,9 @@ export default function ProductsCatalog({ viewMode = 'PRODUCTS' }) {
 
   const activeProducts = products.filter(p => p.status !== 'ARCHIVED');
   const [directoryFilter, setDirectoryFilter] = useState('ALL');
+  /* eslint-disable react-hooks/set-state-in-effect -- Reset filters when navigating to a newly focused record. */
   useEffect(() => { if (focusId) setDirectoryFilter('ALL'); }, [focusId]);
+  /* eslint-enable react-hooks/set-state-in-effect */
   const directorySource = viewMode === 'DEPARTMENTS' ? departments : viewMode === 'SUBCATEGORIES' ? subCategories : brands;
   const directoryItems = directorySource.map(item => ({ ...item, productCount: activeProducts.filter(p => {
     if (viewMode === 'BRANDS') return p.brandId === item.id || p.brand?.toLowerCase() === item.name?.toLowerCase();
@@ -485,7 +491,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
                                   >{"\n                                    "}<Icon name="edit" />{" Edit\n                                  "}</Button>
                                 )}
                                 {can('products_archive') && (
-                                  <Button
+                                  <ConfirmActionButton confirmation={{title:isArchived?'Restore product?':'Archive product?',description:product.name,label:isArchived?'Restore':'Archive',danger:!isArchived}}
                                     onClick={async (e) => {
                                       e.stopPropagation();
                                       setActionError('');
@@ -500,7 +506,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
                                     variant="ghost" size="small"
                                   >
                                     {isArchived ? <><Icon name="restore" />{" Restore"}</> : <><Icon name="archive" />{" Archive"}</>}
-                                  </Button>
+                                  </ConfirmActionButton>
                                 )}
                                 {can('products_delete') && (
                                   <Button
@@ -817,7 +823,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
             <>
 
               {can('products_archive') && (
-                <Button
+                <ConfirmActionButton confirmation={{title:selectedDetailItem.data.status==='ARCHIVED'?'Restore product?':'Archive product?',description:selectedDetailItem.data.name,label:selectedDetailItem.data.status==='ARCHIVED'?'Restore':'Archive',danger:selectedDetailItem.data.status!=='ARCHIVED'}}
                   type="button"
                   onClick={async () => {
                     const target = selectedDetailItem.data;
@@ -835,7 +841,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
                   variant="ghost" size="small"
                 >
                   {selectedDetailItem.data?.status === 'ARCHIVED' ? <><Icon name="restore" />{" Restore"}</> : <><Icon name="archive" />{" Archive"}</>}
-                </Button>
+                </ConfirmActionButton>
               )}
             </>
           ) : null

@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../services/userErrorMessage.js';
 import { useEffect, useState } from 'react';
 import { query, where } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
@@ -26,7 +27,7 @@ export function SalesProvider({ children }) {
       unsubs.push(subscribeShared(query(tenantCollection(db, name), ...constraints), snap => {
         current[key] = snap.docs.map(d => {const value={...d.data(),id:d.id};return key==='sales'&&value.productIds&&value.lineByProduct?{...value,lines:value.productIds.map(id=>value.lineByProduct[id])}:value;});
         setSnapshot({ ...current });
-      }, failure => setError(`Sales data could not be loaded: ${failure.message} Publish the current firestore.rules in Firebase Console.`)));
+      }, failure => setError(userErrorMessage(failure))));
     }
     const own = [where('cashierUid', '==', uid)];
     // The dashboard shows seven store days, including today.
@@ -57,8 +58,8 @@ export function SalesProvider({ children }) {
     } catch (failure) {
       const unavailable = failure.code === 'functions/unavailable'
         || failure.code === 'functions/not-found' && /^not found$/i.test(failure.message || '')
-        || failure.code === 'functions/internal' && /^internal$/i.test(failure.message || '');
-      const message = unavailable ? 'Firebase could not confirm this operation. Keep the current bill and retry the same operation when the connection is restored.' : failure.message || 'Sales operation failed.';
+        || failure.code === 'functions/internal' && /^internal(?:\s*\[\d+\])?$/i.test(failure.message || '');
+      const message = unavailable ? userErrorMessage('internal') : userErrorMessage(failure, 'Sales operation failed.');
       throw Object.assign(new Error(message), { code: failure.code, uncertain: ['functions/internal', 'functions/unavailable', 'functions/deadline-exceeded', 'functions/unknown'].includes(failure.code) });
     }
   }

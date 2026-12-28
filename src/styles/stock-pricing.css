@@ -75,3 +75,43 @@
 :root[data-theme="dark"] :is(.stock-details-modal > footer, .price-change-dialog > footer) {
   background: var(--surface-color); border-color: var(--border-color);
 }
+/* Damaged and expired quantities remain physical until discarded. */
+.stock-exception-dialog { width: min(1120px, calc(100vw - 32px)); max-height: 90dvh; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border-color); border-radius: 16px; background: var(--surface-color); color: var(--text-color); box-shadow: 0 20px 70px #0f172a35; }
+.stock-exception-dialog-header, .stock-exception-dialog-footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 18px 24px; flex-shrink: 0; }
+.stock-exception-dialog-header { border-bottom: 1px solid var(--border-color); }
+.stock-exception-dialog-header h2 { font-size: 20px; font-weight: 700; }
+.stock-exception-dialog-header p { color: var(--muted-text-color); margin-top: 4px; font-size: 14px; }
+.stock-exception-dialog-body { padding: 8px 24px 20px; overflow: auto; min-height: 0; }
+.stock-exception-dialog-footer { justify-content: flex-end; border-top: 1px solid var(--border-color); }
+.stock-exception-table { min-width: 700px; }
+.stock-exception-table thead { position: sticky; top: 0; z-index: 1; }
+.stock-exception-table td { vertical-align: middle; }
+.stock-exception-table td strong, .stock-exception-table td small { display: block; }
+.stock-exception-table td small { color: var(--muted-text-color); font-size: 11px; margin-top: 4px; }
+.stock-exception-table td:last-child { white-space: nowrap; }
+.stock-exception-badge { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 20px; padding: 5px 10px; }
+.stock-exception-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 10px; }
+.stock-exception-filters button { border: 1px solid var(--border-color, #dbe5f1); border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 600; }
+.stock-exception-filters button:hover, .stock-exception-filters button[aria-pressed=true] { background: var(--primary-soft-color, #e8f0ff); color: var(--selection-accent, #2156c7); }
+.stock-exception-filters button span { margin-left: 3px; }
+.stock-exception-badge.is-damaged { color: #92500a; background: #fff1d6; }
+.stock-exception-badge.is-expired { color: #b42337; background: #ffebee; }
+.stock-exception-empty { padding: 16px 0; color: var(--muted-text-color, #526680); font-size: 14px; }
+@media (max-width: 480px) {
+  .stock-exception-dialog { width: calc(100vw - 20px); }
+  .stock-exception-dialog-header, .stock-exception-dialog-footer { padding: 14px; }
+  .stock-exception-dialog-body { padding: 4px 14px 14px; }
+}
+.receipt-batch-tools, .receipt-batch-pages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.receipt-batch-pages { justify-content: flex-end; padding-top: 12px; color: var(--muted-text-color); font-size: 12px; }
+:root[data-theme="dark"] :is(.pricing-policy-control, .pricing-review-summary .pricing-review-issues, .price-impact-totals > div) {
+  border-color: var(--border-color);
+}
+@media (max-width: 700px) {
+  .receipt-batches-heading { align-items: flex-start; flex-direction: column; }
+}

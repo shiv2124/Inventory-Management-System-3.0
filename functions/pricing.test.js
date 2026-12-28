@@ -182,9 +182,11 @@ test('trusted price management needs no proposal or shelf checkbox and protects 
   db.put('users/pricer',{roleId:'pricing',isActive:true});db.put('roles/pricing',{permissions:['pricing_approve','selling_price_view']});
   db.put('pricing_requests/water',{status:'PENDING',proposedBy:'pricer',proposedPricePaise:5000});
   await assert.rejects(handleInventoryAction(db,'receiver',{action:'setPrice',productId:'water',price:48,expectedVersion:1}),/Manage selling prices/);
-  await assert.rejects(handleInventoryAction(db,'pricer',{action:'setPrice',productId:'water',price:52,expectedVersion:1}),/lower MRP/);
+  await handleInventoryAction(db,'pricer',{action:'setPrice',productId:'water',price:52,expectedVersion:1});
+  const groups=db.read('batch_stock/water').groups, layers=db.read('inventory_costs/water').layers;
+  assert.equal(stockSummary(groups,layers,5200,{minimum:10},'2026-12-09',20).sellable,0);
   await assert.rejects(handleInventoryAction(db,'pricer',{action:'setPrice',productId:'water',price:50,expectedVersion:0}),/price changed/);
-  await handleInventoryAction(db,'pricer',{action:'setPrice',productId:'water',price:50,expectedVersion:1});
+  await handleInventoryAction(db,'pricer',{action:'setPrice',productId:'water',price:50,expectedVersion:2});
   assert.equal(db.read('retail_prices/water').pricePaise,5000);
   assert.equal(db.read('products/water').sellingPrice,0);
   assert.equal(db.read('pricing_requests/water').status,'PENDING');

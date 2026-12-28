@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../services/userErrorMessage.js';
 import {reserveRoleInBatch} from '../services/roleIntegrity';
 import {payloadIssue, entityIssue} from '../../functions/fieldPolicy';
 import { projectAvailability, joinReceivingOrders, joinReceiptMRP } from '../services/liveInventory';
@@ -29,7 +30,7 @@ import { brandCategoryIds, catalogDependencyIssue, productEditPatch } from '../d
 import { duplicateIssue, pendingSummary, proposalPermission, CATALOG_TYPES } from '../data/duplicatePolicy';
 import { commitUnique, initializeCatalogIntegrity, writeSummary } from '../services/catalogIntegrity';
 import { supplierProductIds } from '../utils/supplierProducts';
-import { productPriceErrors, purchasePriceIssue } from '../utils/productPricing';
+import { productPriceErrors } from '../utils/productPricing';
 import { reservePR } from '../utils/prAllocation';
 import { tenantCollection, tenantDoc } from '../services/tenantFirestore';
 import { usePageDataScope } from './PageDataScope';
@@ -79,6 +80,7 @@ export function DataProvider({ children }) {
   // ==========================================
   // REAL-TIME FIRESTORE SUBSCRIPTIONS (Per Permission)
   // ==========================================
+  /* eslint-disable react-hooks/set-state-in-effect -- Clear account-scoped subscriptions and retain navigation badge snapshots. */
   useEffect(() => {
     if (!currentUser || !ownPermKey) {
       setCategories([]);
@@ -315,7 +317,8 @@ export function DataProvider({ children }) {
     return () => {
       unsubs.forEach(unsub => unsub && unsub());
     };
-  }, [currentUser?.uid, currentUser?.roleId, ownPermKey, pathname, needs]);
+  }, [currentUser, hasPermission, ownPermKey, pathname, needs]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const canAccessProductCosts =
     currentUser?.roleId === 'role_admin' ||
@@ -325,6 +328,7 @@ export function DataProvider({ children }) {
 
   const availability = useMemo(() => projectAvailability(rawProducts, categories, stockInputs), [rawProducts, categories, stockInputs]);
   const [pricingBadge, setPricingBadge] = useState({ uid: '', count: 0, stockCount: 0 });
+  /* eslint-disable react-hooks/set-state-in-effect -- Clear account-scoped subscriptions and retain navigation badge snapshots. */
   useEffect(() => {
     const uid = currentUser?.uid || '';
     if (!uid) {
@@ -339,7 +343,8 @@ export function DataProvider({ children }) {
       }).length;
       setPricingBadge({ uid, count, stockCount });
     }
-  }, [currentUser?.uid, needs, stockInputs, rawProducts, availability]);
+  }, [currentUser?.uid, needs, stockInputs, rawProducts, availability, hasPermission]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const products = useMemo(() => {
     const costMap = new Map(productCosts.map(c => [c.id, c]));
@@ -374,7 +379,7 @@ export function DataProvider({ children }) {
         ...(hasPermission('margin_view') ? { marginPercent: liveMargin } : {})
       };
     });
-  }, [rawProducts, productCosts, canAccessProductCosts, approvedRetailPrices, availability, ownPermKey]);
+  }, [rawProducts, productCosts, canAccessProductCosts, approvedRetailPrices, availability, hasPermission]);
 
   // ==========================================
   // 1. CATEGORY ACTIONS (Departments & Sub-categories)
@@ -412,7 +417,7 @@ export function DataProvider({ children }) {
     if (canDirect) {
       try {
         await commitUnique(db, 'categories', newCategory, [{ collectionName: 'categories', id: newCategory.id, data: newCategory }], isOwner);
-      } catch (error) { return { success: false, message: error.message }; }
+      } catch (error) { return { success: false, message: userErrorMessage(error) }; }
       setCategories(prev => (prev.some(c => c.id === newCategory.id) ? prev : [...prev, newCategory]));
       return { success: true, item: newCategory, message: `Category "${newCategory.name}" created successfully.` };
     }
@@ -443,7 +448,7 @@ export function DataProvider({ children }) {
         message: `${isSub ? "Sub-category" : "Category"} "${newCategory.name}" submitted for approval.`
       };
     } catch (err) {
-      return { success: false, message: err.message || 'Firestore rejected proposing category.' };
+      return { success: false, message: userErrorMessage(err, 'Firestore rejected proposing category.') };
     }
   }
 
@@ -470,7 +475,7 @@ export function DataProvider({ children }) {
     if (duplicate) return { success: false, message: duplicate };
     try {
       await commitUnique(db, 'categories', candidate, [{ collectionName: 'categories', id: categoryId, data: patch, merge: true }], currentUser?.roleId === 'role_admin');
-    } catch (error) { return { success: false, message: error.message }; }
+    } catch (error) { return { success: false, message: userErrorMessage(error) }; }
     setCategories(prev =>
       prev.map(cat => (cat.id === categoryId ? { ...cat, ...patch } : cat))
     );
@@ -513,7 +518,7 @@ export function DataProvider({ children }) {
       setCategories(prev => prev.filter(cat => !allTargetIds.includes(cat.id)));
       return { success: true, message: 'Category and its sub-categories removed.' };
     } catch (err) {
-      return { success: false, message: err.message || 'Firestore rejected deleting category.' };
+      return { success: false, message: userErrorMessage(err, 'Firestore rejected deleting category.') };
     }
   }
 
@@ -553,7 +558,7 @@ export function DataProvider({ children }) {
     if (canDirect) {
       try {
         await commitUnique(db, 'brands', newBrand, [{ collectionName: 'brands', id: newBrand.id, data: newBrand }], isOwner);
-      } catch (error) { return { success: false, message: error.message }; }
+      } catch (error) { return { success: false, message: userErrorMessage(error) }; }
       setBrands(prev => (prev.some(b => b.id === newBrand.id) ? prev : [...prev, newBrand]));
       return { success: true, item: newBrand, message: `Brand "${newBrand.name}" created successfully.` };
     }
@@ -580,7 +585,7 @@ export function DataProvider({ children }) {
       setApprovals(prev => (prev.some(a => a.id === approvalRecord.id) ? prev : [approvalRecord, ...prev]));
       return { success: true, item: newBrand, message: `Brand "${newBrand.name}" submitted for approval.` };
     } catch (err) {
-      return { success: false, message: err.message || 'Firestore rejected proposing brand.' };
+      return { success: false, message: userErrorMessage(err, 'Firestore rejected proposing brand.') };
     }
   }
 
@@ -637,7 +642,7 @@ export function DataProvider({ children }) {
       }
       return { success: true, message: 'Brand updated successfully!' };
     } catch (err) {
-      return { success: false, message: err.message || 'Firestore rejected updating brand.' };
+      return { success: false, message: userErrorMessage(err, 'Firestore rejected updating brand.') };
     }
   }
 
@@ -739,7 +744,7 @@ export function DataProvider({ children }) {
         setProductCosts(prev => (prev.some(c => c.id === productId) ? prev : [...prev, costDoc]));
         return { success: true, item: newProductFull, message: 'Product added to live inventory!' };
       } catch (err) {
-        return { success: false, message: err.message || 'Firestore rejected creating product.' };
+        return { success: false, message: userErrorMessage(err, 'Firestore rejected creating product.') };
       }
     }
 
@@ -759,7 +764,7 @@ export function DataProvider({ children }) {
         { collectionName: 'approvals', id: approvalRecord.id, data: approvalRecord },
         { collectionName: 'catalog_requests', id: approvalRecord.id, data: pendingSummary(approvalRecord) },
       ], isOwner, approvalRecord.id);
-    } catch (error) { return { success: false, message: error.message }; }
+    } catch (error) { return { success: false, message: userErrorMessage(error) }; }
     setApprovals(prev => (prev.some(a => a.id === approvalRecord.id) ? prev : [approvalRecord, ...prev]));
     return { success: true, item: newProductFull, message: `Product "${newProductFull.name}" submitted for approval.` };
   }
@@ -875,7 +880,7 @@ export function DataProvider({ children }) {
       }
       return { success: true };
     } catch (err) {
-      return { success: false, message: err.message || 'Firestore rejected updating product.' };
+      return { success: false, message: userErrorMessage(err, 'Firestore rejected updating product.') };
     }
   }
 
@@ -928,7 +933,7 @@ export function DataProvider({ children }) {
       setProductCosts(prev => prev.filter(c => c.id !== productId));
       return { success: true, message: 'Product permanently deleted.' };
     } catch (err) {
-      return { success: false, message: err.message || 'Firestore rejected deleting product.' };
+      return { success: false, message: userErrorMessage(err, 'Firestore rejected deleting product.') };
     }
   }
 
@@ -988,7 +993,7 @@ export function DataProvider({ children }) {
 
       return { success: true, newStock: result, message: 'Stock adjusted and logged.' };
     } catch (err) {
-      return { success: false, message: err.message || 'Stock adjustment failed.' };
+      return { success: false, message: userErrorMessage(err, 'Stock adjustment failed.') };
     }
   }
 
@@ -1184,7 +1189,7 @@ export function DataProvider({ children }) {
 
       return { success: true };
     } catch (err) {
-      return { success: false, message: err.message || 'Firestore rejected approval.' };
+      return { success: false, message: userErrorMessage(err, 'Firestore rejected approval.') };
     }
   }
 
@@ -1374,7 +1379,7 @@ export function DataProvider({ children }) {
 
       return { success: true };
     } catch (err) {
-      return { success: false, message: err.message || 'Firestore rejected disapproval action.' };
+      return { success: false, message: userErrorMessage(err, 'Firestore rejected disapproval action.') };
     }
   }
 
@@ -1413,7 +1418,7 @@ export function DataProvider({ children }) {
       );
       return { success: true };
     } catch (err) {
-      return { success: false, message: err.message || 'Could not close stale approval ticket.' };
+      return { success: false, message: userErrorMessage(err, 'Could not close stale approval ticket.') };
     }
   }
 
@@ -1473,7 +1478,7 @@ export function DataProvider({ children }) {
 
     try {
       await commitUnique(db, 'suppliers', newSupplier, [{ collectionName: 'suppliers', id: newSupplier.id, data: newSupplier }], actor?.roleId === 'role_admin');
-    } catch (error) { return { success: false, message: error.message }; }
+    } catch (error) { return { success: false, message: userErrorMessage(error) }; }
 
     setSuppliers(prev => (prev.some(s => s.id === newSupplier.id) ? prev : [newSupplier, ...prev]));
     return { success: true, item: newSupplier, message: `Supplier "${newSupplier.name}" added successfully.` };
@@ -1500,7 +1505,7 @@ export function DataProvider({ children }) {
     if (duplicate) return { success: false, message: duplicate };
     try {
       await commitUnique(db, 'suppliers', candidate, [{ collectionName: 'suppliers', id: supplierId, data: payload, merge: true }], currentUser?.roleId === 'role_admin');
-    } catch (error) { return { success: false, message: error.message }; }
+    } catch (error) { return { success: false, message: userErrorMessage(error) }; }
     setSuppliers(prev => prev.map(s => (s.id === supplierId ? { ...s, ...payload } : s)));
     return { success: true, message: 'Supplier profile updated.' };
   }
@@ -1608,7 +1613,7 @@ export function DataProvider({ children }) {
     // Identity always comes from Firebase auth; retain the existing call signature.
     void user;
     try { const result=await inventoryAction({action:'reviewPR',prId,decision,note,lineReviews});return result; }
-    catch(error) { return {success:false,message:error.message}; }
+    catch(error) { return {success:false,message:userErrorMessage(error)}; }
   }
 
   async function resubmitPurchaseRequisition(prId, prData) {
@@ -1627,7 +1632,7 @@ export function DataProvider({ children }) {
       });
       setPurchaseRequisitions(prev => prev.map(pr => pr.id === prId ? { ...pr, ...updates } : pr));
       return { success: true, message: 'PR resubmitted for review.' };
-    } catch (error) { return { success: false, message: error.message }; }
+    } catch (error) { return { success: false, message: userErrorMessage(error) }; }
   }
 
   // ==========================================
@@ -1660,7 +1665,7 @@ export function DataProvider({ children }) {
       if(result.requisition)setPurchaseRequisitions(prev=>prev.map(pr=>pr.id===result.requisition.id?result.requisition:pr));
       poRequests.current.delete(key);
       return result;
-    } catch(error){return {success:false,message:error.message};}
+    } catch(error){return {success:false,message:userErrorMessage(error)};}
   }
 
   async function resubmitPurchaseOrder(poId, updatedFields, user = null) {
@@ -1676,7 +1681,7 @@ export function DataProvider({ children }) {
       if(result.item)setPurchaseOrders(prev=>prev.map(po=>po.id===poId?result.item:po));
       if(result.requisition)setPurchaseRequisitions(prev=>prev.map(pr=>pr.id===result.requisition.id?result.requisition:pr));
       return result;
-    } catch(error){return {success:false,message:error.message};}
+    } catch(error){return {success:false,message:userErrorMessage(error)};}
   }
 
   async function deletePurchaseOrder(poId) {
@@ -1701,7 +1706,7 @@ export function DataProvider({ children }) {
           tx.update(reserved.ref, { ...patch, linkedPoId: deleteField(), linkedPoNumber: deleteField() });
         }
       });
-    } catch (error) { return { success: false, message: error.message }; }
+    } catch (error) { return { success: false, message: userErrorMessage(error) }; }
     if (released) setPurchaseRequisitions(prev => prev.map(pr => pr.id === released.id ? { ...pr, poAllocations: released.poAllocations, allocationPoId: released.allocationPoId } : pr));
     setPurchaseOrders(prev => prev.filter(po => po.id !== poId));
     return { success: true, message: 'Purchase Order removed.' };
@@ -1716,14 +1721,14 @@ export function DataProvider({ children }) {
    */
   async function submitGRNEntry(grnData) {
     try { const result=await inventoryAction({ ...grnData, action: 'receive', operationId: grnData.operationId || crypto.randomUUID() });return result; }
-    catch (error) { return { success: false, message: error.message }; }
+    catch (error) { return { success: false, message: userErrorMessage(error) }; }
   }
 
   async function directSpotPurchase(spotData) {
     try {
       return await inventoryAction({ ...spotData, action: 'spotPurchase', operationId: spotData.operationId || crypto.randomUUID() });
     } catch (error) {
-      return { success: false, message: error.message || 'Spot purchase failed.' };
+      return { success: false, message: userErrorMessage(error, 'Spot purchase failed.') };
     }
   }
 
@@ -1804,6 +1809,7 @@ export function DataProvider({ children }) {
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }
 
+// eslint-disable-next-line react-refresh/only-export-components -- Shared provider hooks and action helpers intentionally live with their UI module.
 export function useData() {
   const context = useContext(DataContext);
   if (!context) {

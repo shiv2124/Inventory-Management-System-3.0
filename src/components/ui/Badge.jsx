@@ -18,5 +18,6 @@ export function AccountStatusBadge({ status = 'ACTIVE', children, ...props }) {
 export function StatusBadge({ value = 'ACTIVE', children, ...props }) {
   if (['ACTIVE', 'INACTIVE', 'DEACTIVATED', 'PENDING_APPROVAL'].includes(value))
     return <AccountStatusBadge status={value} {...props}>{children}</AccountStatusBadge>;
-  return <Badge tone={STATUS_TONES[value] || 'neutral'} {...props}>{children ?? value.replaceAll('_', ' ')}</Badge>;
+  const label=String(value).toLowerCase().replaceAll('_',' ');
+  return <Badge tone={STATUS_TONES[value] || 'neutral'} {...props}>{children ?? label.charAt(0).toUpperCase()+label.slice(1)}</Badge>;
 }

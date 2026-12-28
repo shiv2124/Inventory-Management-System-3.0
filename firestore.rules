@@ -170,9 +170,6 @@ service cloud.firestore {
       return /databases/$(database)/documents/stores/$(myStoreId())/approvals/$(apprId);
     }
 
-    function isOwnerId(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
-    }
 
     function hasRequiredFields(fields) {
       return request.resource.data.keys().hasAll(fields);
@@ -402,34 +399,6 @@ service cloud.firestore {
         && data.sku.matches('.*\\S.*');
     }
 
-    function isValidProduct(data, prodId) {
-      return hasRequiredFields(['name', 'status']) &&
-             hasOnlyAllowedFields([
-               'id', 'name', 'brand', 'brandId', 'categoryId', 'departmentId', 'subCategoryId',
-               'barcode', 'sku', 'unit', 'mrp',
-               'sellingPrice', 'gstPercent', 'returnable',
-               'stockRotation', 'stockQuantity', 'incomingQty', 'reorderLevel', 'preferredOrderQty',
-               'status', 'createdBy', 'createdByUid', 'createdByRole',
-               'createdAt', 'updatedAt', 'lastStockOperation'
-             ]) &&
-             (!('id' in data) || data.id == prodId) &&
-             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
-             isOptionalString(data, 'brand', 100) &&
-             isOptionalNullableString(data, 'categoryId', 100) &&
-             isOptionalNullableString(data, 'departmentId', 100) &&
-             isOptionalNullableString(data, 'subCategoryId', 100) &&
-             isOptionalString(data, 'barcode', 40) &&
-             isOptionalString(data, 'sku', 40) &&
-             isOptionalString(data, 'unit', 30) &&
-             (!('mrp' in data) || (data.mrp is number && data.mrp >= 0 && data.mrp <= 100000)) &&
-             (!('sellingPrice' in data) || (data.sellingPrice is number && data.sellingPrice >= 0 && data.sellingPrice <= 100000)) &&
-             (!('stockQuantity' in data) || (data.stockQuantity is number && data.stockQuantity >= 0 && data.stockQuantity <= 100000)) &&
-             (!('incomingQty' in data) || (data.incomingQty is number && data.incomingQty >= 0 && data.incomingQty <= 100000)) &&
-             (!('returnable' in data) || data.returnable is bool) &&
-             data.status is string && data.status in ['ACTIVE', 'ARCHIVED', 'PENDING_APPROVAL'] &&
-             isOptionalString(data, 'createdBy', 100) &&
-             isOptionalString(data, 'createdByUid', 128);
-    }
 
     function activeCategory(id) {
       return id is string && id.size() > 0 && !id.matches('.*[/].*')
@@ -482,13 +451,6 @@ service cloud.firestore {
         && (!changed.hasAny(['status']) || ((isOwner() || perms.hasAny(['products_archive'])) && request.resource.data.status in ['ACTIVE', 'ARCHIVED'])
           || (perms.hasAny(['products_approve', 'approve_catalog']) && resource.data.status == 'PENDING_APPROVAL' && request.resource.data.status == 'ACTIVE'))
         && (!changed.hasAny(['name', 'brand', 'brandId', 'categoryId', 'departmentId', 'subCategoryId', 'barcode', 'sku', 'unit', 'gstPercent', 'returnable', 'stockRotation', 'reorderLevel', 'preferredOrderQty']) || perms.hasAny(['products_edit']));
-    }
-    function productIdentityValid(id) {
-      let data = request.resource.data;
-      let changed = data.diff(resource.data).affectedKeys();
-      return (!changed.hasAny(['name']) || getAfter(/databases/$(database)/documents/stores/$(myStoreId())/unique_keys/$(identityKey('products', 'name', data))).data.entityId == id)
-        && (!changed.hasAny(['sku']) || data.get('sku', '') == '' || getAfter(/databases/$(database)/documents/stores/$(myStoreId())/unique_keys/$(identityKey('products', 'sku', data))).data.entityId == id)
-        && (!changed.hasAny(['barcode']) || data.get('barcode', '') == '' || getAfter(/databases/$(database)/documents/stores/$(myStoreId())/unique_keys/$(identityKey('products', 'barcode', data))).data.entityId == id);
     }
     function productReferencesValid() {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
@@ -732,16 +694,16 @@ service cloud.firestore {
              hasOnlyAllowedFields([
                'id', 'productId', 'productName', 'deltaQuantity', 'balanceAfter',
                'reason', 'type', 'referenceId', 'poId', 'invoiceNumber',
-               'batchNumber', 'expiryDate', 'costPrice', 'batchAllocations',
+               'batchNumber', 'expiryDate', 'costPrice', 'batchAllocations', 'receiptId',
                'userId', 'userName', 'createdAt'
              ]) &&
              (!('id' in data) || data.id == movId) &&
              data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 100 &&
              isOptionalString(data, 'productName', 200) &&
-             data.deltaQuantity is number && data.deltaQuantity != 0 &&
+             data.deltaQuantity is number && (data.deltaQuantity != 0 || data.type == 'STOCK_DAMAGE') &&
              data.deltaQuantity >= -10000000 && data.deltaQuantity <= 10000000 &&
              data.balanceAfter is number && data.balanceAfter >= 0 && data.balanceAfter <= 10000000 &&
-             data.type is string && data.type in ['ADJUST_ADD', 'ADJUST_DEDUCT', 'PURCHASE_INWARD', 'SALE', 'SALE_RETURN'] &&
+             data.type is string && data.type in ['ADJUST_ADD', 'ADJUST_DEDUCT', 'STOCK_DAMAGE', 'PURCHASE_INWARD', 'SALE', 'SALE_RETURN'] &&
              data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128;
     }
 
@@ -1056,12 +1018,6 @@ service cloud.firestore {
         && reservedKey(identityKey(collectionName, 'name', data), collectionName, entityId)
         && secondaryIdentities(collectionName, entityId, data);
     }
-    function reservedProductProposal(entityId, data, claim) {
-      let ticket = get(approvalPath(claim.approvalId == '' ? '_' : claim.approvalId)).data;
-      return claim.approvalId != '' && ticket.status == 'PENDING' && ticket.type == 'PRODUCT'
-        && ticket.itemData.id == entityId && ticket.itemData.name == data.name
-        && ticket.itemData.get('sku', '') == data.get('sku', '') && ticket.itemData.get('barcode', '') == data.get('barcode', '');
-    }
     function uniqueProductIdentity(entityId, data) {
       let nameClaim = getAfter(/databases/$(database)/documents/stores/$(myStoreId())/unique_keys/$(identityKey('products', 'name', data))).data;
       return nameClaim.collectionName == 'products' && nameClaim.entityId == entityId
@@ -1106,11 +1062,6 @@ service cloud.firestore {
         && brief.id == item.id && brief.name == item.name
         && brief.get('parentId', null) == item.get('parentId', null);
     }
-    function mirroredSummary(ticket, id) {
-      // The summary's own write rule validates every public field. Here only the
-      // paired state is needed, avoiding repeating that validation in the batch.
-      return !catalogType(ticket.type) || getAfter(/databases/$(database)/documents/stores/$(myStoreId())/catalog_requests/$(id)).data.status == ticket.status;
-    }
     function claimActive(claim, key) {
       let entityPath = /databases/$(database)/documents/stores/$(myStoreId())/$(claim.collectionName)/$(claim.entityId);
       let ticketPath = /databases/$(database)/documents/stores/$(myStoreId())/approvals/$(claim.approvalId == '' ? '_' : claim.approvalId);
@@ -1131,10 +1082,6 @@ service cloud.firestore {
               || (claim.collectionName == 'suppliers' && claim.field in ['name', 'gstin'])
               || (claim.collectionName == 'brands' && claim.field == 'name'))
             && key == claim.collectionName + '|' + claim.field + '|' + uniquePart(claim.identityValue)));
-    }
-    function sameReservation(old, next) {
-      return old.entityId == next.entityId && old.collectionName == next.collectionName
-        && (old.approvalId == next.approvalId || old.approvalId == '' || get(approvalPath(old.approvalId)).data.status != 'PENDING');
     }
     match /stores/{storeId}/catalog_integrity/default {
       allow read: if storeAccess(storeId);
@@ -1372,15 +1319,35 @@ service cloud.firestore {
       function legacySpotCost() {
         return can('spot_purchase') && can('products_view_cost');
       }
+      function foundCostValid() {
+        let receipt=getAfter(/databases/$(database)/documents/stores/$(storeId)/receipt_stock/$(id)).data;
+        let op=receipt.lastOperation;
+        let m=getAfter(/databases/$(database)/documents/stores/$(storeId)/stock_movements/$(op.id)).data;
+        let a=m.batchAllocations;
+        let old=resource == null ? {} : resource.data.get('openingCosts',{});
+        let next=request.resource.data.get('openingCosts',{});
+        let label=getAfter(/databases/$(database)/documents/stores/$(storeId)/batch_labels/$(id)).data.groups[a.batchId];
+        return can('stock_adjust') && can('products_view_cost') && can('mrp_view') && can('mrp_record')
+          && op.type == 'ADJUSTMENT' && !exists(/databases/$(database)/documents/stores/$(storeId)/stock_movements/$(op.id))
+          && m.userId == request.auth.uid && m.productId == id && a.action == 'FOUND'
+          && receipt.layers[a.layerId].costSource == 'EXISTING_STOCK_SETUP'
+          && !old.keys().hasAny([a.layerId]) && next.diff(old).affectedKeys().hasOnly([a.layerId])
+          && next[a.layerId].keys().hasOnly(['unitCostPaise','initialQuantity'])
+          && next[a.layerId].unitCostPaise is int && next[a.layerId].unitCostPaise > 0
+          && next[a.layerId].unitCostPaise < label.mrpPaise && next[a.layerId].initialQuantity == a.quantity
+          && (resource == null ? request.resource.data.keys().hasOnly(['productId','purchasePrice','openingCosts','updatedAt'])
+            && request.resource.data.productId == id && request.resource.data.purchasePrice == 0
+            : request.resource.data.diff(resource.data).affectedKeys().hasOnly(['openingCosts','updatedAt']));
+      }
       allow create: if storeAccess(storeId) && (isOwner() || (isValidProductCost(request.resource.data, id)
-        && !request.resource.data.keys().hasAny(['openingCosts','openingSetup'])
-        && (catalogPlaceholder() || legacySpotCost())));
+        && ((!request.resource.data.keys().hasAny(['openingCosts','openingSetup'])
+        && (catalogPlaceholder() || legacySpotCost())) || foundCostValid())));
       allow update: if storeAccess(storeId) && (isOwner() || (isValidProductCost(request.resource.data, id)
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['openingCosts','openingSetup'])
+        && (foundCostValid() || (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['openingCosts','openingSetup'])
         && (legacySpotCost() || (catalogPlaceholder()
           && resource.data.get('purchasePrice', 0) == 0
           && resource.data.get('costPrice', 0) == 0
-          && resource.data.get('marginPercent', 0) == 0))));
+          && resource.data.get('marginPercent', 0) == 0))))));
 
       allow delete: if storeAccess(storeId) && (isOwner() || hasAnyPerm(['products_delete', 'products_approve', 'approve_catalog']));
     }
@@ -1555,7 +1522,7 @@ service cloud.firestore {
     }
     match /stores/{storeId}/purchase_orders/{poId} {
       allow read: if storeAccess(storeId) && (isOwner() || (can('products_view_cost') && hasAnyPerm(['purchases_view','po_create','po_approve','grn_create','grn_verify','pricing_approve','margin_exceptions','margin_view'])));
-      allow create: if storeAccess(storeId) && (validSpotPO(request.resource.data,poId) || ((isOwner() || can('po_create')) && isValidPO(request.resource.data, poId)
+      allow create: if storeAccess(storeId) && ((poId.matches('spot_.*') && validSpotPO(request.resource.data,poId)) || ((isOwner() || can('po_create')) && isValidPO(request.resource.data, poId)
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.status in ['PENDING_APPROVAL','ORDERED']
         && (request.resource.data.status != 'ORDERED' || can('po_approve'))
@@ -1575,19 +1542,7 @@ service cloud.firestore {
     // One atomic batch-group document per product avoids a rules read for every expiry group.
     match /stores/{storeId}/stock_batches/{productId} {
       allow read: if storeAccess(storeId) && (isOwner() || (can('products_view_cost') && can('mrp_view')));
-      function validBatchCredit() {
-        let data = request.resource.data;
-        let receiptPath = /databases/$(database)/documents/stores/$(myStoreId())/goods_receipts/$(data.lastReceiptId);
-        let receipt = getAfter(receiptPath).data;
-        return data.keys().hasOnly(['productId', 'groups', 'totalReceivedQuantity', 'lastReceiptId', 'lastAcceptedQty', 'updatedAt'])
-          && data.productId == productId && data.groups is map
-          && data.lastAcceptedQty is int && data.lastAcceptedQty > 0
-          && !exists(receiptPath) && receipt.status == 'VERIFIED'
-          && receipt.receivedByUid == request.auth.uid
-          && receipt.batchCredits[productId] == data.lastAcceptedQty
-          && data.totalReceivedQuantity == (exists(/databases/$(database)/documents/stores/$(myStoreId())/stock_batches/$(productId)) ? resource.data.totalReceivedQuantity : 0) + data.lastAcceptedQty;
-      }
-      allow create, update: if storeAccess(storeId) && (false);
+        allow create, update: if storeAccess(storeId) && (false);
       allow delete: if storeAccess(storeId) && (false);
     }
 
@@ -1608,20 +1563,45 @@ service cloud.firestore {
       allow delete: if storeAccess(storeId) && (isOwner());
     }
 
+    function linkedSaleMovement(storeId, movId, movement) {
+      let sale = get(/databases/$(database)/documents/stores/$(storeId)/sales/$(movement.referenceId)).data;
+      let line = sale.lineByProduct.get(movement.productId, {});
+      return movId == movement.referenceId + '_' + movement.productId
+        && sale.cashierUid == request.auth.uid
+        && line.get('quantityMilli', 0) > 0
+        && movement.deltaQuantity == -line.quantityMilli / 1000;
+    }
+    function linkedReceiptMovement(storeId, movId, movement) {
+      let receipt = getAfter(/databases/$(database)/documents/stores/$(storeId)/goods_receipts/$(movement.receiptId)).data;
+      return movId == movement.receiptId + '_' + movement.productId
+        && receipt.grnNumber == movement.referenceId
+        && (receipt.get('receivedByUid', '') == request.auth.uid || receipt.get('createdByUid', '') == request.auth.uid)
+        && receipt.quantityByProduct.get(movement.productId, 0) == movement.deltaQuantity
+        && movement.deltaQuantity > 0;
+    }
     match /stores/{storeId}/stock_movements/{movId} {
       allow read: if storeAccess(storeId) && (isOwner() || can('stock_ledger_view'));
-      allow create: if storeAccess(storeId) && isOwner();
-      allow create: if storeAccess(storeId) && can('stock_adjust')
+      allow create: if request.resource.data.type in ['ADJUST_ADD','ADJUST_DEDUCT','STOCK_DAMAGE'] && storeAccess(storeId) && can('stock_adjust')
         && isValidStockMovement(request.resource.data, movId)
         && request.resource.data.userId == request.auth.uid
-        && request.resource.data.type in ['ADJUST_ADD', 'ADJUST_DEDUCT'];
+        && ((request.resource.data.type in ['ADJUST_ADD', 'ADJUST_DEDUCT']
+          && getAfter(/databases/$(database)/documents/stores/$(storeId)/products/$(request.resource.data.productId)).data.get('lastStockOperation', {}).get('id', '') == movId)
+          || (request.resource.data.type == 'STOCK_DAMAGE'
+            && request.resource.data.get('batchAllocations',{}).get('action','') in ['MARK_DAMAGED','MULTI']
+            && getAfter(/databases/$(database)/documents/stores/$(storeId)/receipt_stock/$(request.resource.data.productId)).data.lastOperation.id == movId));
       allow create: if request.resource.data.type == 'SALE'
         && storePosAccess(storeId,['pos_billing']) && isValidStockMovement(request.resource.data, movId)
-        && request.resource.data.userId == request.auth.uid;
+        && request.resource.data.userId == request.auth.uid
+        && linkedSaleMovement(storeId, movId, request.resource.data);
       allow create: if storeAccess(storeId) && isValidStockMovement(request.resource.data, movId)
         && request.resource.data.userId == request.auth.uid
-        && ((hasAnyPerm(['grn_create','spot_purchase']) && request.resource.data.type == 'PURCHASE_INWARD')
-          || (can('sales_returns') && request.resource.data.type == 'SALE_RETURN'));
+        && can('sales_returns') && request.resource.data.type == 'SALE_RETURN'
+        && existsAfter(/databases/$(database)/documents/stores/$(storeId)/sales_refunds/$(request.resource.data.referenceId));
+      allow create: if request.resource.data.type == 'PURCHASE_INWARD' && storeAccess(storeId) && hasAnyPerm(['grn_create','spot_purchase'])
+        && isValidStockMovement(request.resource.data, movId)
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.type == 'PURCHASE_INWARD'
+        && linkedReceiptMovement(storeId, movId, request.resource.data);
       allow update, delete: if storeAccess(storeId) && (false);
     }
 
@@ -1657,9 +1637,9 @@ service cloud.firestore {
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
         && request.resource.data.legalName is string && request.resource.data.legalName.size() <= 150
         && request.resource.data.email is string && request.resource.data.email.size() <= 150
-        && request.resource.data.phone is string && request.resource.data.phone.matches('^[0-9]{10}$')
+        && request.resource.data.phone is string && (request.resource.data.phone == '' || request.resource.data.phone.matches('^[0-9]{10}$'))
         && request.resource.data.address is string && request.resource.data.address.size() <= 250
-        && request.resource.data.gstin is string && request.resource.data.gstin.matches('^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$')
+        && request.resource.data.gstin is string && (request.resource.data.gstin == '' || request.resource.data.gstin.matches('^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$'))
         && request.resource.data.updatedBy == request.auth.uid
         && request.resource.data.updatedAt is string && request.resource.data.updatedAt.size() <= 40);
     }
@@ -1676,7 +1656,7 @@ service cloud.firestore {
         ? getAfter(saleItemPath(saleId,productId)).data.line
         : getAfter(/databases/$(database)/documents/stores/$(myStoreId())/sales/$(saleId)).data.lineByProduct[productId];
     }
-    function canViewStock() { return isActiveStaff() && hasAnyPerm(['pricing_view','stock_view','stock_ledger_view','grn_view','grn_create','grn_verify','pricing_request','pricing_approve','margin_manage','pos_billing','products_view_cost']); }
+    function canViewStock() { return isActiveStaff() && hasAnyPerm(['pricing_view','stock_view','stock_adjust','stock_ledger_view','grn_view','grn_create','grn_verify','pricing_request','pricing_approve','margin_manage','pos_billing','products_view_cost']); }
     function pricingAuthority() { return isOwner() || (isActiveStaff() && myRole().permissions.hasAll(['pricing_approve','products_view_cost','margin_view','mrp_view'])); }
     function canApplyStockOperation(id) {
       let operation = request.resource.data.get('lastStockOperation', {});
@@ -1688,6 +1668,8 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/goods_receipts/$(key)).data.receivedByUid == request.auth.uid
             && request.resource.data.stockQuantity == resource.data.stockQuantity + getAfter(/databases/$(database)/documents/stores/$(myStoreId())/goods_receipts/$(key)).data.quantityByProduct[id])
           || (operation.get('type','') == 'SALE' && can('pos_billing')
+            && (!saleGuard(id).get('scopeIndexed',false) || (saleGuard(id).categoryId == resource.data.categoryId
+            && saleGuard(id).departmentId == resource.data.get('departmentId','')))
             && !exists(/databases/$(database)/documents/stores/$(myStoreId())/sales/$(key))
             && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/sales/$(key)).data.cashierUid == request.auth.uid
             && existsAfter(saleItemPath(key,id))
@@ -1730,47 +1712,272 @@ service cloud.firestore {
           && request.resource.data.totalReceivedQty <= resource.data.totalQty));
       allow delete: if storeAccess(storeId) && (false);
     }
+    // A stock adjustment changes exactly one receipt layer and its batch.
+    function adjustmentMovement(id, operation) {
+      let path=/databases/$(database)/documents/stores/$(myStoreId())/stock_movements/$(operation.id);
+      return getAfter(path).data;
+    }
+    function multiDelta(row) {
+      return row.action == 'MARK_DAMAGED' ? 0 : row.action == 'FOUND' ? row.quantity : -row.quantity;
+    }
+    function multiLayerIds(rows) {
+      return [rows[0].layerId].concat(rows.size()>1?[rows[1].layerId]:[])
+        .concat(rows.size()>2?[rows[2].layerId]:[]).concat(rows.size()>3?[rows[3].layerId]:[]);
+    }
+    function multiBatchIds(rows) {
+      return [rows[0].batchId].concat(rows.size()>1?[rows[1].batchId]:[])
+        .concat(rows.size()>2?[rows[2].batchId]:[]).concat(rows.size()>3?[rows[3].batchId]:[]);
+    }
+    function multiRowValid(id,row,before,after) {
+      let old=before[row.layerId];
+      let next=after[row.layerId];
+      let label=get(/databases/$(database)/documents/stores/$(myStoreId())/batch_labels/$(id)).data.groups[row.batchId];
+      let expired=label.expiryDate != '' && request.time.toMillis() > expiryMillis(label);
+      let damaged=old.get('damagedQuantity',0);
+      return row.action in ['MARK_DAMAGED','FOUND','REMOVE','DISCARD_DAMAGED','DISCARD_EXPIRED']
+        && row.quantity is number && row.quantity > 0 && row.quantity <= 100000
+        && old.batchId == row.batchId
+        && next.diff(old).affectedKeys().hasOnly(['quantity','damagedQuantity'])
+        && next.quantity == old.quantity + multiDelta(row)
+        && next.get('damagedQuantity',0) == damaged + (row.action == 'MARK_DAMAGED' ? row.quantity : row.action == 'DISCARD_DAMAGED' ? -row.quantity : 0)
+        && next.quantity >= 0 && next.get('damagedQuantity',0) >= 0 && next.get('damagedQuantity',0) <= next.quantity
+        && (row.action != 'MARK_DAMAGED' || !expired)
+        && (row.action != 'DISCARD_EXPIRED' || expired);
+    }
+    function multiGroupRow(row,groups,nextGroups) {
+      return nextGroups[row.batchId].diff(groups[row.batchId]).affectedKeys().hasOnly(['quantity'])
+        && nextGroups[row.batchId].quantity == groups[row.batchId].quantity + multiDelta(row)
+        && nextGroups[row.batchId].quantity >= 0;
+    }
+    function multiAdjustmentBase(id,operation) {
+      let m=adjustmentMovement(id,operation);
+      let rows=m.batchAllocations.rows;
+      let p=/databases/$(database)/documents/stores/$(myStoreId())/products/$(id);
+      return can('stock_adjust') && operation.type == 'ADJUSTMENT'
+        && !exists(/databases/$(database)/documents/stores/$(myStoreId())/stock_movements/$(operation.id))
+        && m.productId == id && m.userId == request.auth.uid && m.reason is string && m.reason.size() > 0 && m.reason.size() <= 250
+        && m.batchAllocations.action == 'MULTI' && rows is list && rows.size() >= 2 && rows.size() <= 4
+        && multiLayerIds(rows).toSet().size() == rows.size() && multiBatchIds(rows).toSet().size() == rows.size()
+        && m.deltaQuantity == multiDelta(rows[0]) + multiDelta(rows[1]) + (rows.size()>2?multiDelta(rows[2]):0) + (rows.size()>3?multiDelta(rows[3]):0)
+        && getAfter(p).data.stockQuantity == get(p).data.stockQuantity + m.deltaQuantity
+        && m.balanceAfter == getAfter(p).data.stockQuantity;
+    }
+    function multiGroupsValid(id,operation,before,after) {
+      let rows=adjustmentMovement(id,operation).batchAllocations.rows;
+      let receipt=getAfter(/databases/$(database)/documents/stores/$(myStoreId())/receipt_stock/$(id)).data;
+      return multiAdjustmentBase(id,operation) && receipt.lastOperation == operation
+        && after.diff(before).affectedKeys().hasOnly(multiBatchIds(rows))
+        && multiGroupRow(rows[0],before,after) && multiGroupRow(rows[1],before,after)
+        && (rows.size() <= 2 || multiGroupRow(rows[2],before,after))
+        && (rows.size() <= 3 || multiGroupRow(rows[3],before,after));
+    }
+    function multiLayersValid(id,operation,before,after) {
+      let rows=adjustmentMovement(id,operation).batchAllocations.rows;
+      let batch=getAfter(/databases/$(database)/documents/stores/$(myStoreId())/batch_stock/$(id)).data;
+      return batch.lastOperation == operation && after.diff(before).affectedKeys().hasOnly(multiLayerIds(rows))
+        && multiRowValid(id,rows[0],before,after) && multiRowValid(id,rows[1],before,after)
+        && (rows.size() <= 2 || multiRowValid(id,rows[2],before,after))
+        && (rows.size() <= 3 || multiRowValid(id,rows[3],before,after));
+    }
+    function adjustmentBase(id, operation) {
+      let m=adjustmentMovement(id,operation);
+      let a=m.batchAllocations;
+      let p=/databases/$(database)/documents/stores/$(myStoreId())/products/$(id);
+      return can('stock_adjust') && operation.type == 'ADJUSTMENT'
+        && !exists(/databases/$(database)/documents/stores/$(myStoreId())/stock_movements/$(operation.id))
+        && m.productId == id && m.userId == request.auth.uid
+        && m.reason is string && m.reason.size() > 0 && m.reason.size() <= 250
+        && a.quantity is number && a.quantity > 0 && a.quantity <= 100000
+        && a.layerId is string && a.batchId is string
+        && a.action in ['MARK_DAMAGED','DISCARD_DAMAGED','DISCARD_EXPIRED','REMOVE','FOUND']
+        && m.deltaQuantity == (a.action == 'MARK_DAMAGED' ? 0 : a.action == 'FOUND' ? a.quantity : -a.quantity)
+        && getAfter(p).data.stockQuantity == get(p).data.stockQuantity + m.deltaQuantity
+        && m.balanceAfter == getAfter(p).data.stockQuantity;
+    }
+    function adjustmentLayerValid(id, before, after, operation) {
+      let m=adjustmentMovement(id,operation);
+      let a=m.batchAllocations;
+      let old=before.get(a.layerId,{});
+      let next=after.get(a.layerId,{});
+      let qty=old.get('quantity',0);
+      let damaged=old.get('damagedQuantity',0);
+      let label=getAfter(/databases/$(database)/documents/stores/$(myStoreId())/batch_labels/$(id)).data.groups[a.batchId];
+      let expired=label.expiryDate != '' && request.time.toMillis() > expiryMillis(label);
+      // The matching batch_stock update validates adjustmentBase. Its new
+      // operation id is required by adjustmentReceiptValid below.
+      return after.diff(before).affectedKeys().hasOnly([a.layerId])
+        && next.batchId == a.batchId && ((old.size() == 0
+          && a.action == 'FOUND' && next.costSource == 'EXISTING_STOCK_SETUP'
+            && next.keys().hasOnly(['batchId','quantity','damagedQuantity','receivedAt','expiryDate','costSource','supplierName'])
+            && next.expiryDate == label.expiryDate)
+          || (old.size() > 0 && next.diff(old).affectedKeys().hasOnly(['quantity','damagedQuantity'])))
+        && next.quantity == qty + m.deltaQuantity
+        && next.get('damagedQuantity',0) == damaged + (a.action == 'MARK_DAMAGED' ? a.quantity : a.action == 'DISCARD_DAMAGED' ? -a.quantity : 0)
+        && next.quantity >= 0 && next.get('damagedQuantity',0) >= 0 && next.get('damagedQuantity',0) <= next.quantity
+        && (a.action != 'MARK_DAMAGED' || !expired)
+        && (a.action != 'DISCARD_EXPIRED' || expired);
+    }
+    function adjustmentGroupValid(id, before, after, operation) {
+      let m=adjustmentMovement(id,operation);
+      let a=m.batchAllocations;
+      let old=before.get(a.batchId,{});
+      let next=after.get(a.batchId,{});
+      return adjustmentBase(id,operation) && after.diff(before).affectedKeys().hasOnly([a.batchId])
+        && next.keys().hasOnly(['id','quantity']) && next.id == a.batchId
+        && next.quantity == old.get('quantity',0) + m.deltaQuantity && next.quantity >= 0
+        && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/receipt_stock/$(id)).data.layers[a.layerId].batchId == a.batchId;
+    }
+    function adjustmentReceiptValid(id, before, after, operation) {
+      let m=adjustmentMovement(id,operation);
+      return adjustmentLayerValid(id,before,after,operation)
+        && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/batch_stock/$(id)).data.lastOperation == operation
+        && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/batch_stock/$(id)).data.quantity
+          == request.resource.data.quantity;
+    }
+    function receiptSaleValid(id) {
+      let d=request.resource.data;
+      let key=d.lastOperation.id;
+      let line=saleLineFor(key,id);
+      return d.productId == id && d.quantity >= 0
+        && d.quantity == resource.data.quantity - line.quantityMilli / 1000
+        && resource.data.lastOperation.id != key
+        && !exists(/databases/$(database)/documents/stores/$(myStoreId())/sales/$(key))
+        && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/sales/$(key)).data.cashierUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/products/$(id)).data.lastStockOperation == {'type':'SALE','id':key}
+        && (!resource.data.get('hasDamage',false) || validSoldLayers(resource.data.layers,d.layers,line.batchAllocations))
+        && validRemainingAllocations(id,line);
+    }
+    function soldLayerIds(entries) {
+      let n=entries.size();
+      return [entries[0].layerId]
+        .concat(n > 1 ? [entries[1].layerId] : [])
+        .concat(n > 2 ? [entries[2].layerId] : [])
+        .concat(n > 3 ? [entries[3].layerId] : [])
+        .concat(n > 4 ? [entries[4].layerId] : [])
+        .concat(n > 5 ? [entries[5].layerId] : [])
+        .concat(n > 6 ? [entries[6].layerId] : [])
+        .concat(n > 7 ? [entries[7].layerId] : []);
+    }
+    function soldLayerMatches(before,after,a) {
+      return before[a.layerId].batchId == a.batchId
+        && after[a.layerId].diff(before[a.layerId]).affectedKeys().hasOnly(['quantity'])
+        && after[a.layerId].quantity == before[a.layerId].quantity - a.quantity
+        && after[a.layerId].quantity >= before[a.layerId].get('damagedQuantity',0);
+    }
+    function validSoldLayers(before,after,entries) {
+      let n=entries.size();
+      return n > 0 && n <= 8
+        && soldLayerIds(entries).toSet().size() == entries.size()
+        && after.diff(before).affectedKeys().hasOnly(soldLayerIds(entries))
+        && soldLayerMatches(before,after,entries[0])
+        && (n <= 1 || soldLayerMatches(before,after,entries[1]))
+        && (n <= 2 || soldLayerMatches(before,after,entries[2]))
+        && (n <= 3 || soldLayerMatches(before,after,entries[3]))
+        && (n <= 4 || soldLayerMatches(before,after,entries[4]))
+        && (n <= 5 || soldLayerMatches(before,after,entries[5]))
+        && (n <= 6 || soldLayerMatches(before,after,entries[6]))
+        && (n <= 7 || soldLayerMatches(before,after,entries[7]));
+    }
     match /stores/{storeId}/batch_stock/{id} {
       allow read: if storeAccess(storeId) && (canViewStock());
-      allow create: if storeAccess(storeId) && request.resource.data.lastOperation.type != 'SALE'
-        && validStockQuantity(id,0) && request.resource.data.keys().hasOnly(['productId','groups','quantity','lastOperation','updatedAt']);
+      allow create: if storeAccess(storeId) && request.resource.data.keys().hasOnly(['productId','groups','quantity','lastOperation','updatedAt'])
+        && ((request.resource.data.lastOperation.type != 'SALE' && validStockQuantity(id,0))
+          || (request.resource.data.lastOperation.type == 'ADJUSTMENT' && request.resource.data.productId == id
+            && adjustmentGroupValid(id,{},request.resource.data.groups,request.resource.data.lastOperation)
+            && request.resource.data.quantity == adjustmentMovement(id,request.resource.data.lastOperation).deltaQuantity));
+      allow update: if request.resource.data.lastOperation.type == 'ADJUSTMENT' && storeAccess(storeId)
+        && adjustmentMovement(id,request.resource.data.lastOperation).batchAllocations.action == 'MULTI'
+        && request.resource.data.productId == id && multiGroupsValid(id,request.resource.data.lastOperation,resource.data.groups,request.resource.data.groups)
+        && request.resource.data.quantity == resource.data.quantity + adjustmentMovement(id,request.resource.data.lastOperation).deltaQuantity
+        && request.resource.data.keys().hasOnly(['productId','groups','quantity','lastOperation','updatedAt']);
       allow update: if ((request.resource.data.lastOperation.type == 'SALE' && storePosAccess(storeId,['pos_billing']))
-          || (request.resource.data.lastOperation.type != 'SALE' && storeAccess(storeId)))
-        && validStockQuantity(id,resource.data.get('quantity',0)) && request.resource.data.keys().hasOnly(['productId','groups','quantity','lastOperation','updatedAt']);
+          || (request.resource.data.lastOperation.type in ['GRN','RETURN','ADJUSTMENT'] && storeAccess(storeId)))
+        && ((request.resource.data.lastOperation.type == 'ADJUSTMENT'
+          && request.resource.data.productId == id
+          && request.resource.data.quantity == resource.data.quantity + adjustmentMovement(id,request.resource.data.lastOperation).deltaQuantity
+          && adjustmentMovement(id,request.resource.data.lastOperation).batchAllocations.action != 'MULTI'
+          && adjustmentGroupValid(id,resource.data.groups,request.resource.data.groups,request.resource.data.lastOperation))
+          || (request.resource.data.lastOperation.type != 'ADJUSTMENT' && validStockQuantity(id,resource.data.get('quantity',0))))
+        && request.resource.data.keys().hasOnly(['productId','groups','quantity','lastOperation','updatedAt']);
       allow delete: if storeAccess(storeId) && (false);
     }
     match /stores/{storeId}/receipt_stock/{id} {
       allow read: if storeAccess(storeId) && (canViewStock());
-      allow create: if storeAccess(storeId) && request.resource.data.lastOperation.type != 'SALE'
-        && validStockQuantity(id,0) && request.resource.data.keys().hasOnly(['productId','layers','quantity','lastOperation','updatedAt']);
-      allow update: if ((request.resource.data.lastOperation.type == 'SALE' && storePosAccess(storeId,['pos_billing']))
-          || (request.resource.data.lastOperation.type != 'SALE' && storeAccess(storeId)))
+      allow create: if storeAccess(storeId) && request.resource.data.keys().hasOnly(['productId','layers','quantity','lastOperation','updatedAt'])
+        && ((request.resource.data.lastOperation.type != 'SALE' && validStockQuantity(id,0))
+          || (request.resource.data.lastOperation.type == 'ADJUSTMENT' && request.resource.data.productId == id
+            && adjustmentReceiptValid(id,{},request.resource.data.layers,request.resource.data.lastOperation)
+            && request.resource.data.quantity == adjustmentMovement(id,request.resource.data.lastOperation).deltaQuantity));
+      allow update: if request.resource.data.lastOperation.type == 'ADJUSTMENT' && storeAccess(storeId)
+        && adjustmentMovement(id,request.resource.data.lastOperation).batchAllocations.action == 'MULTI'
+        && request.resource.data.productId == id && request.resource.data.get('hasDamage',false)
+        && multiLayersValid(id,request.resource.data.lastOperation,resource.data.layers,request.resource.data.layers)
+        && request.resource.data.quantity == resource.data.quantity + adjustmentMovement(id,request.resource.data.lastOperation).deltaQuantity
+        && request.resource.data.keys().hasOnly(['productId','layers','quantity','lastOperation','updatedAt','hasDamage']);
+      allow update: if request.resource.data.lastOperation.type == 'ADJUSTMENT' && storeAccess(storeId)
+        && request.resource.data.productId == id
+        && adjustmentMovement(id,request.resource.data.lastOperation).batchAllocations.action != 'MULTI'
+        && request.resource.data.quantity == resource.data.quantity + adjustmentMovement(id,request.resource.data.lastOperation).deltaQuantity
+        && (!resource.data.get('hasDamage',false) || request.resource.data.get('hasDamage',false))
+        && (!(adjustmentMovement(id,request.resource.data.lastOperation).batchAllocations.action == 'MARK_DAMAGED') || request.resource.data.get('hasDamage',false))
+        && adjustmentReceiptValid(id,resource.data.layers,request.resource.data.layers,request.resource.data.lastOperation)
+        && request.resource.data.keys().hasOnly(['productId','layers','quantity','lastOperation','updatedAt','hasDamage']);
+      allow update: if request.resource.data.lastOperation.type == 'SALE' && storePosAccess(storeId,['pos_billing'])
+        && receiptSaleValid(id)
+        && request.resource.data.get('hasDamage',false) == resource.data.get('hasDamage',false)
+        && request.resource.data.keys().hasOnly(['productId','layers','quantity','lastOperation','updatedAt','hasDamage']);
+      allow update: if request.resource.data.lastOperation.type in ['GRN','RETURN'] && storeAccess(storeId)
         && validStockQuantity(id,resource.data.get('quantity',0))
-        && (request.resource.data.lastOperation.type != 'SALE'
-          || validRemainingAllocations(id,saleLineFor(request.resource.data.lastOperation.id,id)))
-        && request.resource.data.keys().hasOnly(['productId','layers','quantity','lastOperation','updatedAt']);
+        && request.resource.data.get('hasDamage',false) == resource.data.get('hasDamage',false)
+        && request.resource.data.keys().hasOnly(['productId','layers','quantity','lastOperation','updatedAt','hasDamage']);
       allow delete: if storeAccess(storeId) && (false);
     }
     match /stores/{storeId}/batch_labels/{id} {
       allow read: if storeAccess(storeId) && (can('mrp_view'));
-      allow create: if storeAccess(storeId) && ((hasAnyPerm(['grn_create','spot_purchase']) && can('mrp_record')) && request.resource.data.productId == id);
+      function foundLabelValid() {
+        let receipt=getAfter(/databases/$(database)/documents/stores/$(storeId)/receipt_stock/$(id)).data;
+        let op=receipt.lastOperation;
+        let m=getAfter(/databases/$(database)/documents/stores/$(storeId)/stock_movements/$(op.id)).data;
+        let a=m.batchAllocations;
+        let old=resource == null ? {} : resource.data.groups;
+        let next=request.resource.data.groups;
+        let label=next[a.batchId];
+        return can('stock_adjust') && can('mrp_record') && can('mrp_view') && can('products_view_cost')
+          && request.resource.data.productId == id && op.type == 'ADJUSTMENT'
+          && !exists(/databases/$(database)/documents/stores/$(storeId)/stock_movements/$(op.id))
+          && m.productId == id && m.userId == request.auth.uid && a.action == 'FOUND'
+          && !old.keys().hasAny([a.batchId]) && next.diff(old).affectedKeys().hasOnly([a.batchId])
+          && label.keys().hasOnly(['id','batchNumber','mrpPaise','expiryDate'])
+          && label.id == a.batchId && label.mrpPaise is int && label.mrpPaise > 0
+          && label.expiryDate is string && label.expiryDate.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}');
+      }
+      allow create: if storeAccess(storeId) && request.resource.data.productId == id
+        && ((hasAnyPerm(['grn_create','spot_purchase']) && can('mrp_record')) || foundLabelValid());
       allow update: if storeAccess(storeId) && ((hasAnyPerm(['grn_create','spot_purchase']) && can('mrp_record')) && request.resource.data.productId == id
         && request.resource.data.groups.diff(resource.data.groups).changedKeys().size() == 0
-        && request.resource.data.groups.diff(resource.data.groups).removedKeys().size() == 0);
+        && request.resource.data.groups.diff(resource.data.groups).removedKeys().size() == 0
+        || foundLabelValid());
       allow delete: if storeAccess(storeId) && (false);
     }
     function configuredMinimum(scope) {
-      let path=/databases/$(database)/documents/stores/$(myStoreId())/margin_policies/$(scope);
-      return exists(path) && get(path).data.minimum != null ? get(path).data.minimum : -1;
+      let policy=get(/databases/$(database)/documents/stores/$(myStoreId())/margin_policies/$(scope));
+      return policy != null && policy.data.minimum != null ? policy.data.minimum : -1;
     }
     function effectiveScope(id) {
+      let productScope='product_'+id;
+      return configuredMinimum(productScope) >= 0 ? productScope
+        : categoryScope(id);
+    }
+    function productRoot(p,category) {
+      return p.get('departmentId',null) != null && p.get('departmentId','') != '' ? p.departmentId
+        : category.get('parentId',null) != null ? category.parentId : p.categoryId;
+    }
+    function categoryScope(id) {
       let p=get(/databases/$(database)/documents/stores/$(myStoreId())/products/$(id)).data;
       let category=get(/databases/$(database)/documents/stores/$(myStoreId())/categories/$(p.categoryId)).data;
-      let productScope='product_'+id;
       let subScope='category_'+p.categoryId;
-      let rootScope='category_'+p.get('departmentId',category.get('parentId',p.categoryId));
-      return configuredMinimum(productScope) >= 0 ? productScope
-        : category.get('parentId',null) != null && configuredMinimum(subScope) >= 0 ? subScope
+      let rootScope='category_'+productRoot(p,category);
+      return category.get('parentId',null) != null && configuredMinimum(subScope) >= 0 ? subScope
         : configuredMinimum(rootScope) >= 0 ? rootScope : 'store';
     }
     function expiryMillis(g) {
@@ -1788,23 +1995,25 @@ service cloud.firestore {
       let price=get(/databases/$(database)/documents/stores/$(myStoreId())/retail_prices/$(id)).data;
       let binding=get(/databases/$(database)/documents/stores/$(myStoreId())/pricing_rule_bindings/$(id)).data;
       let cost=receiptUnitCost(id,key,layer);
-      return a.status == 'PENDING' || (a.status == 'READY' && a.approvedBy == request.auth.uid
+      return a.status == 'PENDING' || (a.status == 'READY' && a.scopeIndexed == true && a.approvedBy == request.auth.uid
         && a.batchId == layer.batchId && a.priceVersion == price.version
-        && a.policyScope == binding.scope && a.policyStamp == binding.version
+        && bindingCurrent(id,binding) && a.policyScope == binding.scope && a.policyStamp == binding.version
         && cost is int && cost > 0 && cost < label.mrpPaise && price.pricePaise <= label.mrpPaise && binding.minimum != null && binding.minimum >= 0
         && a.expiresAt == expiryMillis(label) && request.time.toMillis() <= a.expiresAt
         && !a.get('exception',false)
+        && a.minimumSalePricePaise == math.ceil(cost * 100.0 / (100.0 - binding.minimum))
         && (price.pricePaise-cost)*100 >= binding.minimum*price.pricePaise);
     }
     function approvalAt(id,d,i) { return i >= d.changedLayerIds.size() || validLayerApproval(id,d.changedLayerIds[i],d.layers[d.changedLayerIds[i]]); }
     match /stores/{storeId}/pricing_rule_bindings/{id} {
       allow read: if storeAccess(storeId) && (hasAnyPerm(['margin_view','margin_manage']));
       allow create,update: if storeAccess(storeId) && (pricingAuthority()
-        && request.resource.data.keys().hasOnly(['scope','minimum','version','categoryId'])
+        && request.resource.data.keys().hasOnly(['scope','minimum','version','categoryId','scopeIndexed','scopeRoot','isSubcategory'])
         && request.resource.data.scope == effectiveScope(id)
         && request.resource.data.minimum == configuredMinimum(request.resource.data.scope)
         && request.resource.data.version == request.resource.data.scope + ':' + get(/databases/$(database)/documents/stores/$(myStoreId())/margin_policy_versions/$(request.resource.data.scope)).data.version
-        && request.resource.data.categoryId == get(/databases/$(database)/documents/stores/$(myStoreId())/products/$(id)).data.categoryId);
+        && request.resource.data.categoryId == get(/databases/$(database)/documents/stores/$(myStoreId())/products/$(id)).data.categoryId
+        && bindingContextValid(id,request.resource.data));
       allow delete: if storeAccess(storeId) && (false);
     }
     match /stores/{storeId}/stock_approvals/{id} {
@@ -1827,36 +2036,69 @@ service cloud.firestore {
       allow create,update: if storeAccess(storeId) && ((hasAnyPerm(['grn_create','spot_purchase']) && request.resource.data.status == 'PENDING') || pricingAuthority() || can('margin_exceptions'));
       allow delete: if storeAccess(storeId) && (false);
     }
+    function policyVersionMatches(id,policy) {
+      let path=/databases/$(database)/documents/stores/$(myStoreId())/margin_policy_versions/$(id);
+      let next=getAfter(path).data;
+      let epoch=getAfter(/databases/$(database)/documents/stores/$(myStoreId())/margin_policy_versions/__epoch).data;
+      return next.version == policy.updatedAt && next.configured == (policy.minimum != null)
+        && epoch.changedScope == id && epoch.scopeChanges[id].version == next.version
+        && epoch.scopeChanges[id].configured == next.configured
+        && (!exists(path) || get(path).data.version != next.version);
+    }
     match /stores/{storeId}/margin_policies/{id} {
       // POS checkout reads the effective margin rules so it can validate each
       // allocated stock batch. This grants policy visibility to cashiers, not
       // permission to change margin settings.
       allow read: if (storeAccess(storeId) && (hasAnyPerm(['margin_manage','margin_view','pos_billing']))
         || (isSuperAdmin() && id == 'store'));
-      allow create: if storeAccess(storeId) && (can('margin_manage') && request.resource.data.keys().hasOnly(['minimum','updatedBy','updatedAt'])
-        && request.resource.data.updatedBy == request.auth.uid
-        && (id == 'store' ? (request.resource.data.minimum is number && request.resource.data.minimum > 0 && request.resource.data.minimum < 100) : (request.resource.data.minimum == null || (request.resource.data.minimum is number && request.resource.data.minimum >= 0 && request.resource.data.minimum < 100)))
+      allow create,update: if storeAccess(storeId) && (can('margin_manage') && request.resource.data.keys().hasOnly(['minimum','updatedBy','updatedAt'])
+        && request.resource.data.updatedBy == request.auth.uid && policyVersionMatches(id,request.resource.data)
+        && (id == 'store' ? (request.resource.data.minimum is number && request.resource.data.minimum > 0 && request.resource.data.minimum < 100) : (request.resource.data.minimum == null || (request.resource.data.minimum is number && (id.matches('product_.*') ? request.resource.data.minimum >= 0 : request.resource.data.minimum > 0) && request.resource.data.minimum < 100)))
         && (id == 'store' || (id.matches('product_.*') && get(/databases/$(database)/documents/stores/$(myStoreId())/products/$(id.replace('^product_',''))).data.status == 'ACTIVE')
           || (id.matches('category_.*') && get(/databases/$(database)/documents/stores/$(myStoreId())/categories/$(id.replace('^category_',''))).data.status == 'ACTIVE')))
-        || (isSuperAdmin() && id == 'store' && request.resource.data.keys().hasOnly(['minimum','updatedBy','updatedAt'])
+        || (resource == null && isSuperAdmin() && id == 'store' && request.resource.data.keys().hasOnly(['minimum','updatedBy','updatedAt'])
           && request.resource.data.minimum is number && request.resource.data.minimum > 0 && request.resource.data.minimum < 100
           && request.resource.data.updatedBy == request.auth.uid
+          && getAfter(/databases/$(database)/documents/stores/$(storeId)/margin_policy_versions/store).data.version == request.resource.data.updatedAt
           && getAfter(storeDocumentPath(storeId)).data.createdByUid == request.auth.uid
-          && getAfter(storeDocumentPath(storeId)).data.initialMinimumMargin == request.resource.data.minimum);
-      allow update: if storeAccess(storeId) && (can('margin_manage') && request.resource.data.keys().hasOnly(['minimum','updatedBy','updatedAt'])
-        && request.resource.data.updatedBy == request.auth.uid
-        && (id == 'store' ? (request.resource.data.minimum is number && request.resource.data.minimum > 0 && request.resource.data.minimum < 100) : (request.resource.data.minimum == null || (request.resource.data.minimum is number && request.resource.data.minimum >= 0 && request.resource.data.minimum < 100)))
-        && (id == 'store' || (id.matches('product_.*') && get(/databases/$(database)/documents/stores/$(myStoreId())/products/$(id.replace('^product_',''))).data.status == 'ACTIVE')
-          || (id.matches('category_.*') && get(/databases/$(database)/documents/stores/$(myStoreId())/categories/$(id.replace('^category_',''))).data.status == 'ACTIVE')));
+          && getAfter(storeDocumentPath(storeId)).data.initialMinimumMargin == request.resource.data.minimum)
       allow delete: if storeAccess(storeId) && (false);
+    }
+    function versionMatchesPolicy(id,version) {
+      let policy=getAfter(/databases/$(database)/documents/stores/$(myStoreId())/margin_policies/$(id)).data;
+      return version.version == policy.updatedAt && version.configured == (policy.minimum != null);
+    }
+    function scopeChangeMatches(key,changes) {
+      let version=getAfter(/databases/$(database)/documents/stores/$(myStoreId())/margin_policy_versions/$(key)).data;
+      return changes[key].version == version.version && changes[key].configured == version.configured;
+    }
+    function scopeIndexUpdate() {
+      let old=resource.data;
+      let next=request.resource.data;
+      let key=next.changedScope;
+      return next.keys().hasOnly(['version','configured','scopeChanges','changedScope'])
+        && next.version == old.version && next.configured == false
+        && next.scopeChanges is map
+        && ((!('scopeChanges' in old) && next.scopeChanges.size() == 0 && key == '' && pricingAuthority())
+          || (can('margin_manage') && (key == 'store' || key.matches('^(product|category)_[A-Za-z0-9_-]+$'))
+            && next.scopeChanges.diff(old.get('scopeChanges',{})).affectedKeys().hasOnly([key])
+            && scopeChangeMatches(key,next.scopeChanges)
+            && next.scopeChanges[key].version != old.get('scopeChanges',{}).get(key,{}).get('version','')));
+    }
+    function newerPolicyVersion(next, previous) {
+      return next is string && next.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$')
+        && (!(previous is string && previous.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$')) || next > previous);
     }
     match /stores/{storeId}/margin_policy_versions/{id} {
       allow read: if storeAccess(storeId) && (isActiveStaff());
-      allow create: if (storeAccess(storeId) && can('margin_manage') && request.resource.data.keys().hasOnly(['version','configured']) && request.resource.data.version is string)
-        || (isSuperAdmin() && id in ['store','__epoch'] && request.resource.data.keys().hasOnly(['version','configured'])
+      allow create: if (storeAccess(storeId) && can('margin_manage') && request.resource.data.keys().hasOnly(['version','configured']) && request.resource.data.version is string
+          && id != '__epoch' && versionMatchesPolicy(id,request.resource.data))
+        || (isSuperAdmin() && id in ['store','__epoch'] && request.resource.data.keys().hasOnly(['version','configured','scopeChanges','changedScope'])
           && request.resource.data.version is string && request.resource.data.configured == (id == 'store')
           && getAfter(storeDocumentPath(storeId)).data.createdByUid == request.auth.uid);
-      allow update: if storeAccess(storeId) && can('margin_manage') && request.resource.data.keys().hasOnly(['version','configured']) && request.resource.data.version is string;
+      allow update: if storeAccess(storeId) && can('margin_manage') && request.resource.data.keys().hasOnly(['version','configured']) && request.resource.data.version is string
+        && id != '__epoch' && newerPolicyVersion(request.resource.data.version,resource.data.version) && versionMatchesPolicy(id,request.resource.data);
+      allow update: if id == '__epoch' && storeAccess(storeId) && scopeIndexUpdate();
       allow delete: if storeAccess(storeId) && (false);
     }
     match /stores/{storeId}/pricing_versions/{id} {
@@ -1880,13 +2122,12 @@ service cloud.firestore {
     function guardShard(id) { return id.matches('^[0-9A-F].*') ? '0' : id.matches('^[G-V].*') ? '1' : id.matches('^[W-Za-j].*') ? '2' : '3'; }
     function saleGuard(id) { return get(/databases/$(database)/documents/stores/$(myStoreId())/spark_sale_guards/$(guardShard(id))).data.products[id]; }
     function validGuardLayer(id,key,a) {
-      let receipt=get(/databases/$(database)/documents/stores/$(myStoreId())/receipt_stock/$(id)).data.layers[key];
       let approval=getAfter(/databases/$(database)/documents/stores/$(myStoreId())/stock_approvals/$(id)).data.layers[key];
-      let cost=receiptUnitCost(id,key,receipt);
       let binding=get(/databases/$(database)/documents/stores/$(myStoreId())/pricing_rule_bindings/$(id)).data;
-      let price=getAfter(/databases/$(database)/documents/stores/$(myStoreId())/retail_prices/$(id)).data.pricePaise;
-      return cost is int && cost > 0 && approval.status == 'READY' && a.diff(approval).affectedKeys().hasOnly(['minimumSalePricePaise'])
-        && a.minimumSalePricePaise == (approval.get('exception',false) ? price : math.ceil(cost * 100.0 / (100.0 - binding.minimum)));
+      return approval.status == 'READY' && a == approval
+        && binding.categoryId == request.resource.data.products[id].categoryId
+        && binding.scopeRoot == request.resource.data.products[id].scopeRoot
+        && binding.isSubcategory == request.resource.data.products[id].isSubcategory;
     }
     function guardLayerAt(d,id,i) {
       let key=i >= d.changedLayerIds.size() ? '_' : d.changedLayerIds[i];
@@ -1894,26 +2135,64 @@ service cloud.firestore {
         ? getAfter(/databases/$(database)/documents/stores/$(myStoreId())/stock_approvals/$(id)).data.layers[key].status != 'READY'
         : validGuardLayer(id,key,d.products[id].layers[key]));
     }
+    function guardContextValid(id,g) {
+      let p=get(/databases/$(database)/documents/stores/$(myStoreId())/products/$(id)).data;
+      let category=get(/databases/$(database)/documents/stores/$(myStoreId())/categories/$(p.categoryId)).data;
+      return g.scopeIndexed == true && g.categoryId == p.categoryId && g.departmentId == p.get('departmentId','')
+        && g.scopeRoot == productRoot(p,category)
+        && g.isSubcategory == (category.get('parentId',null) != null);
+    }
+    function bindingContextValid(id,b) {
+      let p=get(/databases/$(database)/documents/stores/$(myStoreId())/products/$(id)).data;
+      let category=get(/databases/$(database)/documents/stores/$(myStoreId())/categories/$(p.categoryId)).data;
+      return b.scopeIndexed == true && b.scopeRoot == productRoot(p,category)
+        && b.isSubcategory == (category.get('parentId',null) != null);
+    }
+    function bindingCurrent(id,b) {
+      return b.scopeIndexed == true && b.version == indexedStamp(id,b,b.scope,b.version);
+    }
     match /stores/{storeId}/spark_sale_guards/{shard} {
       allow read: if storeAccess(storeId) && (can('selling_price_view'));
       allow create,update: if storeAccess(storeId) && ((pricingAuthority() || (can('margin_exceptions') && can('products_view_cost') && can('margin_view')))
         && guardShard(request.resource.data.changedProductId) == shard
-        && request.resource.data.changedLayerIds.size() <= 4
+        && request.resource.data.changedLayerIds.size() <= 1
         && request.resource.data.products.diff(resource == null ? {} : resource.data.products).affectedKeys().hasOnly([request.resource.data.changedProductId])
         && request.resource.data.products[request.resource.data.changedProductId].pricePaise == getAfter(/databases/$(database)/documents/stores/$(myStoreId())/retail_prices/$(request.resource.data.changedProductId)).data.pricePaise
         && request.resource.data.products[request.resource.data.changedProductId].priceVersion == getAfter(/databases/$(database)/documents/stores/$(myStoreId())/retail_prices/$(request.resource.data.changedProductId)).data.version
         && request.resource.data.products[request.resource.data.changedProductId].layers.diff(resource == null ? {} : resource.data.products.get(request.resource.data.changedProductId,{}).get('layers',{})).affectedKeys().hasOnly(request.resource.data.changedLayerIds)
-        && guardLayerAt(request.resource.data,request.resource.data.changedProductId,0) && guardLayerAt(request.resource.data,request.resource.data.changedProductId,1)
-        && guardLayerAt(request.resource.data,request.resource.data.changedProductId,2) && guardLayerAt(request.resource.data,request.resource.data.changedProductId,3));
+        && ((!request.resource.data.products[request.resource.data.changedProductId].get('scopeIndexed',false) && request.resource.data.changedLayerIds.size() == 0)
+          || guardContextValid(request.resource.data.changedProductId,request.resource.data.products[request.resource.data.changedProductId]))
+        && guardLayerAt(request.resource.data,request.resource.data.changedProductId,0));
       allow delete: if storeAccess(storeId) && (false);
     }
-    function validAllocation(a,guard,now,amount,qty) {
+    function validAllocation(a,guard,now,amount,qty,stamp) {
       let approval=guard.layers[a.layerId];
       return a.quantity is number && a.quantity > 0 && approval.status == 'READY' && approval.batchId == a.batchId
-        && approval.priceVersion == guard.priceVersion && approval.epoch == guard.epoch
+        && approval.priceVersion == guard.priceVersion && approval.epoch == guard.epoch && approval.policyStamp == stamp
         && now <= approval.expiresAt
         && !approval.get('exception', false)
         && amount >= approval.minimumSalePricePaise*qty;
+    }
+    function indexedStamp(id,context,scope,stamp) {
+      let changes=get(/databases/$(database)/documents/stores/$(myStoreId())/margin_policy_versions/__epoch).data.scopeChanges;
+      let productScope='product_'+id;
+      let subScope='category_'+context.categoryId;
+      let rootScope='category_'+context.scopeRoot;
+      let current=changes.get(scope,{});
+      return context.scopeIndexed == true
+        && (scope == productScope || !changes.get(productScope,{}).get('configured',false))
+        && (scope == productScope || scope == subScope || !context.isSubcategory || !changes.get(subScope,{}).get('configured',false))
+        && (scope != 'store' || !changes.get(rootScope,{}).get('configured',false))
+        && current.get('configured',true)
+        ? current.size() > 0 ? scope + ':' + current.version
+          : stamp
+        : '';
+    }
+    function currentPolicyStamp(id,guard,line) {
+      let approval=guard.layers[line.batchAllocations[0].layerId];
+      let scope=approval.policyScope;
+      return guard.get('scopeIndexed',false) ? indexedStamp(id,guard,scope,approval.policyStamp)
+        : scope == effectiveScope(id) ? scope + ':' + get(/databases/$(database)/documents/stores/$(myStoreId())/margin_policy_versions/$(scope)).data.version : '';
     }
     // Reuse the list and count across the bounded batch checks.
     function validSaleAllocationLine(id,line,guard) {
@@ -1922,12 +2201,12 @@ service cloud.firestore {
       let now = request.time.toMillis();
       let amount = line.totalPaise * 1000;
       let qty = line.quantityMilli;
-      return guard.epoch == get(/databases/$(database)/documents/stores/$(myStoreId())/margin_policy_versions/__epoch).data.version
+      let stamp = currentPolicyStamp(id,guard,line);
+      return guard.get('scopeIndexed',false) == true
+        && guard.epoch == get(/databases/$(database)/documents/stores/$(myStoreId())/margin_policy_versions/__epoch).data.version
         && count > 0 && count <= 8
-        && validAllocation(entries[0],guard,now,amount,qty)
-        && (count <= 1 || validAllocation(entries[1],guard,now,amount,qty))
-        && (count <= 2 || validAllocation(entries[2],guard,now,amount,qty))
-        && (count <= 3 || validAllocation(entries[3],guard,now,amount,qty))
+        && validAllocation(entries[0],guard,now,amount,qty,stamp)
+        && (count <= 1 || validAllocation(entries[1],guard,now,amount,qty,stamp))
         && (entries[0].quantity
           + (count > 1 ? entries[1].quantity : 0)
           + (count > 2 ? entries[2].quantity : 0)
@@ -1940,26 +2219,29 @@ service cloud.firestore {
     }
     function validSaleLine(line,guard) {
       return line.quantityMilli is int && line.quantityMilli > 0 && line.unitPricePaise is int && line.unitPricePaise >= 0
-        && line.basePricePaise == guard.pricePaise && (line.unitPricePaise == guard.pricePaise || can('pos_price_override'))
-        && line.discountPaise >= 0 && (line.discountPaise == 0 || can('pos_discount'))
+        && line.basePricePaise == guard.pricePaise && line.unitPricePaise == guard.pricePaise
+        && line.discountPaise == 0
         && line.grossPaise == math.floor((line.unitPricePaise * line.quantityMilli + 500) / 1000)
         && line.totalPaise == line.grossPaise-line.discountPaise && line.totalPaise >= 0;
     }
     // Every sale requires an atomic receipt_stock update. Check batches
-    // 5–8 there to keep each document below the rules expression limit.
+    // 3–8 there to keep each document below the rules expression limit.
     function validRemainingAllocations(id,line) {
-      return line.batchAllocations.size() <= 4 || validAllocationTail(line,saleGuard(id));
+      return line.batchAllocations.size() <= 2 || validAllocationTail(line,saleGuard(id));
     }
     function validAllocationTail(line,guard) {
       let entries = line.batchAllocations;
       let count = entries.size();
+      let stamp = guard.layers[entries[0].layerId].policyStamp;
       let now = request.time.toMillis();
       let amount = line.totalPaise * 1000;
       let qty = line.quantityMilli;
-      return (count <= 4 || validAllocation(entries[4],guard,now,amount,qty))
-        && (count <= 5 || validAllocation(entries[5],guard,now,amount,qty))
-        && (count <= 6 || validAllocation(entries[6],guard,now,amount,qty))
-        && (count <= 7 || validAllocation(entries[7],guard,now,amount,qty));
+      return (count <= 2 || validAllocation(entries[2],guard,now,amount,qty,stamp))
+        && (count <= 3 || validAllocation(entries[3],guard,now,amount,qty,stamp))
+        && (count <= 4 || validAllocation(entries[4],guard,now,amount,qty,stamp))
+        && (count <= 5 || validAllocation(entries[5],guard,now,amount,qty,stamp))
+        && (count <= 6 || validAllocation(entries[6],guard,now,amount,qty,stamp))
+        && (count <= 7 || validAllocation(entries[7],guard,now,amount,qty,stamp));
     }
     function receiptUpdatedForSale(productId,saleId) {
       let path = /databases/$(database)/documents/stores/$(myStoreId())/receipt_stock/$(productId);
@@ -1978,17 +2260,8 @@ service cloud.firestore {
         && validSaleLine(line,guard)
         && validSaleAllocationLine(productId,line,guard);
     }
-    function validLegacySaleProductLine(d,productId) {
-      let line=d.lineByProduct[productId];
-      let guard=saleGuard(productId);
-      return line.productId == productId
-        && receiptUpdatedForSale(productId,d.id)
-        && validSaleLine(line,guard)
-        && validSaleAllocationLine(productId,line,guard);
-    }
     function saleLineAt(d,i) {
-      return i >= d.productIds.size() || existsAfter(saleItemPath(d.id,d.productIds[i]))
-        || (d.productIds.size() == 1 && validLegacySaleProductLine(d,d.productIds[i]));
+      return i >= d.productIds.size() || existsAfter(saleItemPath(d.id,d.productIds[i]));
     }
     function saleAmountAt(d,i) { return i >= d.productIds.size() ? 0 : d.lineByProduct[d.productIds[i]].totalPaise; }
     match /stores/{storeId}/sales/{id} {
@@ -2001,6 +2274,13 @@ service cloud.firestore {
         && saleLineAt(request.resource.data,4) && saleLineAt(request.resource.data,5) && saleLineAt(request.resource.data,6) && saleLineAt(request.resource.data,7)
         && request.resource.data.totalPaise == saleAmountAt(request.resource.data,0)+saleAmountAt(request.resource.data,1)+saleAmountAt(request.resource.data,2)+saleAmountAt(request.resource.data,3)+saleAmountAt(request.resource.data,4)+saleAmountAt(request.resource.data,5)+saleAmountAt(request.resource.data,6)+saleAmountAt(request.resource.data,7)
         && request.resource.data.totalPaise == request.resource.data.payment.cashPaise + request.resource.data.payment.electronicPaise
+        && request.resource.data.payment.cashPaise is int && request.resource.data.payment.cashPaise >= 0
+        && request.resource.data.payment.electronicPaise is int && request.resource.data.payment.electronicPaise >= 0
+        && request.resource.data.payment.get('cardPaise', 0) is int && request.resource.data.payment.get('cardPaise', 0) >= 0
+        && request.resource.data.payment.get('upiPaise', 0) is int && request.resource.data.payment.get('upiPaise', 0) >= 0
+        && request.resource.data.payment.get('cashTenderedPaise', request.resource.data.payment.cashPaise) is int
+        && request.resource.data.payment.get('cashTenderedPaise', request.resource.data.payment.cashPaise) >= request.resource.data.payment.cashPaise
+        && request.resource.data.payment.get('changePaise', 0) >= 0
         && get(/databases/$(database)/documents/stores/$(myStoreId())/register_sessions/$(request.resource.data.sessionId)).data.status == 'OPEN');
       allow update: if storeAccess(storeId) && (can('sales_returns') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lines','lineByProduct','productIds','refundedPaise','status'])
         && request.resource.data.refundedPaise >= resource.data.refundedPaise && request.resource.data.refundedPaise <= resource.data.totalPaise);
@@ -2033,6 +2313,9 @@ service cloud.firestore {
     match /stores/{storeId}/register_sessions/{id} {
       allow read: if storeAccess(storeId) && (hasAnyPerm(['register_manage','reports_view']) || (can('pos_billing') && resource.data.cashierUid == request.auth.uid));
       allow create: if storeAccess(storeId) && (can('pos_billing') && validOwnId(id) && request.resource.data.cashierUid == request.auth.uid && request.resource.data.status == 'OPEN'
+        && request.resource.data.openingPaise is int && request.resource.data.openingPaise >= 0
+        && request.resource.data.cashSalesPaise == 0 && request.resource.data.cashRefundsPaise == 0
+        && request.resource.data.cashInPaise == 0 && request.resource.data.cashOutPaise == 0
         && getAfter(/databases/$(database)/documents/stores/$(myStoreId())/register_owners/$(request.auth.uid)).data.sessionId == id);
       allow update: if storePosAccess(storeId,['pos_billing']) && resource.data.cashierUid == request.auth.uid && resource.data.status == 'OPEN'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cashSalesPaise','lastOperation'])

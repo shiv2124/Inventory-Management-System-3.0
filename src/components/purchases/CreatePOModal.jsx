@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { finishAction } from '../../hooks/actionFeedback';
 import { purchaseUnitCost, purchaseCostIssue } from '../../utils/purchaseCost';
 import { commonPRSupplier, eligiblePRLines, firstPRSupplier, hasEligiblePRLines } from '../../utils/prSupplierSelection';
@@ -94,6 +95,7 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
   }
 
   // Reset when opened (or pre-fill from approved PR)
+  /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- Initialize the order on open or source change and fill a supplier when it becomes available. */
   useEffect(() => {
     if (isOpen) {
       setSelectedSupplierId(activeSuppliers[0]?.id || '');
@@ -109,8 +111,10 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
       setError('');
     }
   }, [isOpen, sourcePR?.id]);
+  /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
 
   // Source PR loading chooses its supplier; only direct/unselected orders use the first supplier.
+  /* eslint-disable react-hooks/set-state-in-effect -- Initialize the order on open or source change and fill a supplier when it becomes available. */
   useEffect(() => {
     if (isOpen && !selectedSupplierId && !sourcePR && !linkedPR) {
       const firstActive = suppliers.find(s => s.status === 'ACTIVE');
@@ -119,6 +123,7 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
       }
     }
   }, [isOpen, selectedSupplierId, suppliers, sourcePR, linkedPR]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   if (!isOpen) return null;
 
@@ -228,7 +233,7 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
         setError(res.message || 'Failed to create Purchase Order.');
       }
     } catch (err) {
-      setError(err.message || 'Error creating Purchase Order.');
+      setError(userErrorMessage(err, 'Error creating Purchase Order.'));
     } finally {
       setIsSubmitting(false);
     }

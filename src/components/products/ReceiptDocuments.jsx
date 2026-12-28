@@ -9,6 +9,8 @@ import ModalPortal from '../ui/ModalPortal';
 import ModalCloseButton from '../ui/ModalCloseButton';
 import Button from '../ui/Button';
 import Icon from '../ui/Icon';
+import {Link} from 'react-router-dom';
+import {stockAdjustmentReference} from '../../services/stockAdjustmentReference';
 
 function MissingDocument({label,onClose}) {
   const ref=useRef(null),title=useId();
@@ -25,6 +27,10 @@ export default function ReceiptDocuments({layer}) {
   const privateOrder=can('products_view_cost')?stockCostOrders.find(order=>order.id===layer.poId):null;
   const order=publicOrder?joinReceivingOrders([publicOrder],privateOrder?[privateOrder]:[])[0]:privateOrder;
   const receipt=goodsReceipts.find(record=>record.id===layer.grnId);
+  const adjustment=stockAdjustmentReference(layer);
+  if(adjustment)return <div className="receipt-document-buttons">
+    {can('stock_ledger_view')?<Link className="button-secondary" to={'/inventory/ledger?'+new URLSearchParams({product:layer.productId||'',movement:adjustment.id})}><Icon name="clipboard"/>{adjustment.number}</Link>:<span>{adjustment.number}</span>}
+  </div>;
   return <div className="receipt-document-buttons">
     {layer.grnId&&(can('grn_view')?<Button variant="secondary" size="small" onClick={()=>setOpened('GRN')}><Icon name="clipboard"/>{layer.grnNumber||'View GRN'}</Button>:<span>{layer.grnNumber||'GRN reference restricted'}</span>)}
     {layer.poId&&can('purchases_view')&&<Button variant="secondary" size="small" onClick={()=>setOpened('PO')}><Icon name="clipboard"/>{layer.poNumber||'View PO'}</Button>}

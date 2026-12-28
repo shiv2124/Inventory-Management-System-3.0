@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { finishAction } from '../../hooks/actionFeedback';
 import { emptyReceiptGroup, splitReceiptGroup, receiptItemsForValidation } from '../../utils/grnDraft';
 import { grnMrpMaximum } from '../../../functions/purchaseCost';
@@ -53,6 +54,7 @@ export default function ReceiveGRNModal({ isOpen, onClose, onRecorded, onSaved, 
   const clearIssue = () => { setFieldIssue(null); setError(''); };
 
   // Initialize items when PO is loaded — start at 0 so receiver counts physically!
+  /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- Snapshot the selected order on open; live updates must not overwrite counted quantities. */
   useEffect(() => {
     if (targetPO && isOpen) {
       operationId.current = crypto.randomUUID();
@@ -83,6 +85,7 @@ export default function ReceiveGRNModal({ isOpen, onClose, onRecorded, onSaved, 
       setReceivedItems(initialList);
     }
   }, [targetPO?.id, isOpen]);
+  /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
 
   if (!isOpen || !targetPO) return null;
 
@@ -160,7 +163,7 @@ export default function ReceiveGRNModal({ isOpen, onClose, onRecorded, onSaved, 
         setError(res.message || 'Failed to submit GRN entry.');
       }
     } catch (err) {
-      setError(err.message || 'Error submitting goods receipt.');
+      setError(userErrorMessage(err, 'Error submitting goods receipt.'));
     } finally {
       setIsSubmitting(false);
     }

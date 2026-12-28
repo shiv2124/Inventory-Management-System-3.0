@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { finishAction } from '../../hooks/actionFeedback';
 import Form from '../ui/Form';
 import Icon from '../ui/Icon';
@@ -42,6 +43,7 @@ export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onS
 
   const wasOpenRef = useRef(false);
 
+  /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- Initialize the form once when opened; live catalog updates must not overwrite the draft. */
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
       if (brandToEdit) {
@@ -59,6 +61,7 @@ export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onS
     }
     wasOpenRef.current = isOpen;
   }, [isOpen, brandToEdit, initialName, presetCategoryId]);
+  /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
 
   if (!isOpen) return null;
 
@@ -106,7 +109,7 @@ export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onS
         setIsSubmitting(false);
       }
     } catch (err) {
-      setError(err.message || 'An unexpected error occurred.');
+      setError(userErrorMessage(err, 'An unexpected error occurred.'));
       setIsSubmitting(false);
     }
   }
@@ -133,19 +136,19 @@ export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onS
           <ModalCloseButton onClick={onClose} />
         </div>
 
+        {/* Form */}
+        <Form onSubmit={handleSubmit} className="modal-entry-form -mx-6 pt-4 space-y-4">
         {/* Notifications */}
         {error && (
-          <div className="mt-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">{"\n            "}<Icon name="alert" />{" "}{error}
+          <div role="alert" className="mt-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">{"\n            "}<Icon name="alert" />{" "}{error}
           </div>
         )}
 
         {success && (
-          <div className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-medium">{"\n            "}<Icon name="check" />{" "}{success}
+          <div role="status" className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-medium">{"\n            "}<Icon name="check" />{" "}{success}
           </div>
         )}
 
-        {/* Form */}
-        <Form onSubmit={handleSubmit} className="modal-entry-form -mx-6 pt-4 space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Brand Name <span className="text-rose-500">*</span>

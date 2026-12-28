@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 import { websiteTabStops } from './useTabBoundary';
+import {ensureFieldVisible} from '../utils/fieldVisibility';
 
 function getFocusableElements(container) {
   return websiteTabStops(container).filter(field =>
@@ -64,7 +65,7 @@ export function useModalFocusTrap(isOpen, onClose, containerRef, initialFocusRef
       (next || Array.from(form.elements).find(el => el.type === 'submit' && !el.disabled))?.focus();
     }
     function handleFocus(event) {
-      if (containerRef?.current?.contains(event.target)) event.target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      if (containerRef?.current?.contains(event.target)) ensureFieldVisible(event.target);
     }
     window.addEventListener('keydown', handleKeyDown, true);
     window.addEventListener('keydown', handleEnter);

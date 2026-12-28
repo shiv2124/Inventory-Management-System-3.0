@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { publishAction } from '../../hooks/actionFeedback';
 import { purchaseUnitCost, purchaseCostIssue } from '../../utils/purchaseCost';
 import { useCallback, useRef, useState } from 'react';
@@ -15,6 +16,7 @@ import Table from '../ui/Table';
 import Badge from '../ui/Badge';
 import Input from '../ui/Input';
 import { DatePicker } from '../ui/DatePicker';
+import {focusInvalidField} from '../../utils/fieldVisibility';
 import NumberInput from '../ui/NumberInput';
 import './PreparePRModal.css';
 import { expectedDateIssue } from '../../utils/purchaseDeliveryDate';
@@ -83,7 +85,7 @@ export default function PreparePRModal({ prId, onClose }) {
       if (!item) continue;
       const issue = purchaseCostIssue(item.unitCost);
       if (issue) {
-        costRefs.current[item.productId]?.focus();
+        focusInvalidField(costRefs.current[item.productId]);
         setMessage(item.productName + ': ' + issue);
         return;
       }
@@ -91,7 +93,7 @@ export default function PreparePRModal({ prId, onClose }) {
     for (const supplierId of grouped.keys()) {
       const date = deliveryDate(supplierId);
       const dateIssue = expectedDateIssue(date, deviceToday);
-      if (dateIssue) { deliveryDateRefs.current[supplierId]?.focus(); deliveryDateRefs.current[supplierId]?.scrollIntoView({ block: 'center' }); return; }
+      if (dateIssue) { focusInvalidField(deliveryDateRefs.current[supplierId]); return; }
     }
     lock.current = true; setBusy(true); setMessage('');
     let created = 0;
@@ -107,7 +109,7 @@ export default function PreparePRModal({ prId, onClose }) {
       }
       publishAction(`${created} PO${created === 1 ? '' : 's'} submitted for approval.`, { path: '/purchases/orders' });
       onClose();
-    } catch (error) { setMessage(`${created} supplier PO(s) saved. ${error.message} Successful orders remain linked; retry only the products still unallocated.`); }
+    } catch (error) { setMessage(`${created} supplier PO(s) saved. ${userErrorMessage(error)} Successful orders remain linked; retry only the products still unallocated.`); }
     finally { lock.current = false; setBusy(false); }
   }
   return <ModalPortal onClose={() => { if (!busy) onClose(); }}><div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs p-4 flex items-center justify-center">

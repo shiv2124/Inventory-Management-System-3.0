@@ -9,8 +9,9 @@ export default function DeleteDialog({ title, subtitle, children, onClose, onCon
   busy = false, error, confirmLabel = 'Delete', busyLabel = 'Deleting…', canConfirm = true, initialFocusRef, onInvalidConfirm }) {
   const dialogRef = useRef(null);
   const confirmRef = useRef(null);
+  const closeRef = useRef(null);
   const titleId = useId();
-  useModalFocusTrap(true, () => { if (!busy) onClose(); }, dialogRef, initialFocusRef ?? confirmRef);
+  useModalFocusTrap(true, () => { if (!busy) onClose(); }, dialogRef, initialFocusRef ?? closeRef);
 
   function advanceToConfirm(event) {
     if (event.key !== 'Enter' || event.defaultPrevented || event.nativeEvent.isComposing ||
@@ -26,11 +27,13 @@ export default function DeleteDialog({ title, subtitle, children, onClose, onCon
         <header className="delete-dialog-header">
           <span className="delete-dialog-icon" aria-hidden="true"><Icon name="trash" /></span>
           <div><h2 id={titleId}>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
-          <ModalCloseButton disabled={busy} onClick={onClose} aria-label="Close deletion dialog" />
+          <span ref={node=>{closeRef.current=node?.querySelector('button')||null;}}><ModalCloseButton disabled={busy} onClick={onClose} aria-label="Close deletion dialog" /></span>
         </header>
-        <div className="delete-dialog-content" onKeyDown={advanceToConfirm}>{children}</div>
-        {error && <p role="alert" className="delete-dialog-error">{error}</p>}
-        {busy && <p role="status" className="delete-dialog-progress">{busyLabel}</p>}
+        <div className="delete-dialog-body">
+          <div className="delete-dialog-content" onKeyDown={advanceToConfirm}>{children}</div>
+          {error && <p role="alert" className="delete-dialog-error">{error}</p>}
+          {busy && <p role="status" className="delete-dialog-progress">{busyLabel}</p>}
+        </div>
         <footer className="delete-dialog-footer">
           <Button ref={confirmRef} variant="destructive" disabled={busy} aria-disabled={!canConfirm || busy}
             className={!canConfirm ? 'delete-dialog-unavailable' : ''}

@@ -1,5 +1,8 @@
-import {useRef,useState,useLayoutEffect} from 'react';
+import { userErrorMessage } from '../../services/userErrorMessage.js';
+import {Children, isValidElement, useRef,useState,useLayoutEffect} from 'react';
 import {formIssue} from '../../utils/formValidation';
+import {ensureFieldVisible,focusInvalidField} from '../../utils/fieldVisibility';
+import Icon from './Icon';
 // Required controls can be rendered by shared inputs or by custom pickers.
 function markRequiredLabels(form) {
   const marked = new Set();
@@ -18,9 +21,15 @@ function markRequiredLabels(form) {
   }
   for (const label of marked) label.classList.add('auto-required-label');
 }
-export default function Form({onSubmit,children,ref:forwardedRef,...props}){
+export default function Form({onSubmit,children,className='',ref:forwardedRef,...props}){
   const local=useRef(null),busy=useRef(false),[pending,setPending]=useState(false),[error,setError]=useState('');
   const previousNotice=useRef('');
+  const modalEntry = className.split(/\s+/).includes('modal-entry-form');
+  const childList = Children.toArray(children);
+  const actionIndex = modalEntry ? childList.findIndex(child => isValidElement(child) && child.props.className?.includes('sticky-form-actions')) : -1;
+  const actions = actionIndex >= 0 ? childList[actionIndex] : null;
+  const body = actionIndex >= 0 ? childList.filter((_, index) => index !== actionIndex) : childList;
+  const scrollBody = () => local.current?.querySelector('.modal-entry-body') || local.current;
   useLayoutEffect(() => {
     const form = local.current;
     if (!form) return;
@@ -32,7 +41,8 @@ export default function Form({onSubmit,children,ref:forwardedRef,...props}){
   }, []);
   useLayoutEffect(() => {
     const form = local.current;
-    const notice = [...form.children].find(element =>
+    const noticeParent = form.querySelector('.modal-entry-content') || form;
+    const notice = [...noticeParent.children].find(element =>
       element.getAttribute('role') === 'alert' || element.classList.contains('bg-rose-50') ||
       element.classList.contains('bg-emerald-50')
     );
@@ -40,19 +50,22 @@ export default function Form({onSubmit,children,ref:forwardedRef,...props}){
     if (text && text !== previousNotice.current) {
       notice.setAttribute('role', notice.classList.contains('bg-emerald-50') ? 'status' : 'alert');
       const active = document.activeElement;
-      if (form.contains(active) && active.matches('input,textarea,select,[role=combobox],[aria-haspopup=listbox]')) {
-        active.scrollIntoView({ block: 'nearest' });
-      } else {
-        form.scrollTo({ top: 0, behavior: 'instant' });
+      if (notice.getAttribute('role') !== 'status' && form.contains(active) && active.matches('input,textarea,select,[role=combobox],[aria-haspopup=listbox]')) {
+        ensureFieldVisible(active);
+      } else if (notice.getAttribute('role') === 'status') {
+        scrollBody()?.scrollTo({ top: 0, behavior: 'instant' });
       }
     }
     previousNotice.current = text;
   });
-  return <form {...props} autoComplete={props.autoComplete ?? 'off'} noValidate aria-busy={pending} ref={node=>{local.current=node;if(typeof forwardedRef==='function')forwardedRef(node);else if(forwardedRef)forwardedRef.current=node;}} onChange={event=>{setError('');props.onChange?.(event);}} onSubmit={async event=>{
+  const content = <>{error&&<div role="alert" className="form-validation-error feedback-error"><Icon name="alert" /> <span>{error}</span></div>}{body}</>;
+  const layoutClass = modalEntry ? `modal-entry-form modal-entry-layout ${className.includes('-mx-6') ? 'modal-entry-inset' : ''}` : className;
+  const contentClass = className.split(/\s+/).filter(token => token && !['modal-entry-form','-mx-6'].includes(token)).join(' ');
+  return <form {...props} className={layoutClass} autoComplete={props.autoComplete ?? 'off'} noValidate aria-busy={pending} ref={node=>{local.current=node;if(typeof forwardedRef==='function')forwardedRef(node);else if(forwardedRef)forwardedRef.current=node;}} onChange={event=>{setError('');props.onChange?.(event);}} onSubmit={async event=>{
     event.preventDefault();if(busy.current)return;const issue=formIssue(local.current);
-    if(issue){setError(issue.message);issue.field.focus();issue.field.scrollIntoView({block:'center'});return;}
+    if(issue){setError(issue.message);focusInvalidField(issue.field);return;}
     setError('');busy.current=true;setPending(true);
-    try { await onSubmit?.(event); } catch(failure) {setError(failure.message||'Unable to save. Please try again.');local.current?.scrollTo({top:0,behavior:'instant'});}
+    try { await onSubmit?.(event); } catch(failure) {setError(userErrorMessage(failure, 'Unable to save. Please try again.'));}
     finally {busy.current=false;setPending(false);}
-  }}>{error&&<div role="alert" className="form-validation-error">{error}</div>}{children}</form>;
+  }}>{modalEntry ? <><div className="modal-entry-body"><div className={`modal-entry-content ${contentClass}`}>{content}</div></div>{actions}</> : content}</form>;
 }

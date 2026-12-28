@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../services/userErrorMessage.js';
 import { useRef, useState } from 'react';
 
 // The ref blocks repeated events immediately, before React renders disabled buttons.
@@ -12,7 +13,7 @@ export function useDeleteAction() {
     try {
       return await action();
     } catch (err) {
-      return { success: false, message: err.message || 'Unable to delete. Please try again.' };
+      return { success: false, message: userErrorMessage(err, 'Unable to delete. Please try again.') };
     } finally {
       pending.current = false;
       setIsDeleting(false);

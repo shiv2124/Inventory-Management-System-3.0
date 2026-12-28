@@ -3,15 +3,19 @@ import { createContext, useCallback, useContext, useLayoutEffect, useState } fro
 const ThemeContext = createContext(null);
 
 export function ThemeProvider({ children }) {
-  const [theme, setTheme] = useState('light');
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem('ims_theme') === 'dark' ? 'dark' : 'light'; }
+    catch { return 'light'; }
+  });
   const toggleTheme = useCallback(() => setTheme(value => value === 'light' ? 'dark' : 'light'), []);
-  const resetTheme = useCallback(() => setTheme('light'), []);
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('ims_theme', theme); } catch { /* Storage may be unavailable. */ }
   }, [theme]);
-  return <ThemeContext.Provider value={{ theme, toggleTheme, resetTheme }}>{children}</ThemeContext.Provider>;
+  return <ThemeContext.Provider value={{ theme, toggleTheme }}>{children}</ThemeContext.Provider>;
 }
 
+// eslint-disable-next-line react-refresh/only-export-components -- Shared provider hooks and action helpers intentionally live with their UI module.
 export function useTheme() {
   return useContext(ThemeContext);
 }

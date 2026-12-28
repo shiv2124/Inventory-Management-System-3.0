@@ -1,3 +1,5 @@
+import { userErrorMessage } from '../../services/userErrorMessage.js';
+import {focusInvalidField} from '../../utils/fieldVisibility';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { matchesDetails } from '../../utils/detailSearch';
@@ -101,7 +103,6 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
   const selectedStore = stores.find(store => store.id === selectedStoreId);
   useModalFocusTrap(Boolean(selectedStore), () => setSelectedStoreId(null), storeDialogRef);
   const selectedStoreAccount = selectedStore ? accounts[selectedStore.id] || {} : {};
-  const selectedShopProfile = selectedStoreAccount.shopProfile || {};
   const selectedMinimumMargin = selectedStore ? (storeMargins[selectedStore.id] ?? selectedStore.initialMinimumMargin) : null;
 
   useEffect(() => {
@@ -116,11 +117,6 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
     const timeout = window.setTimeout(() => setNotice(''), 5000);
     return () => window.clearTimeout(timeout);
   }, [notice]);
-
-  useEffect(() => {
-    if (!error) return;
-    requestAnimationFrame(() => errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
-  }, [error]);
 
   useEffect(() => {
     if (!location.pathname.startsWith('/platform')) navigate('/platform/overview', { replace: true });
@@ -185,7 +181,7 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
     let accountsLoaded = false;
     let membershipsLoaded = false;
     let usersLoaded = false;
-    const reportError = failure => setError(`Platform data could not load: ${failure.message}`);
+    const reportError = failure => setError(userErrorMessage(failure, 'Platform data could not be loaded.'));
     const stops = [
       onSnapshot(collection(db, 'stores'), snapshot => {
         setStores(snapshot.docs.map(item => ({ id: item.id, ...item.data() })));
@@ -210,7 +206,7 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
         if (storesLoaded && accountsLoaded && membershipsLoaded) setError('');
       }, failure => {
         setUsersLoaded(true);
-        setUsersError(failure.code === 'permission-denied' ? 'User profiles could not be read. Publish the updated Firestore rules for this Firebase project and sign in as a Super Admin.' : 'User profiles could not be loaded: ' + failure.message);
+        setUsersError(failure.code === 'permission-denied' ? 'You do not have permission to view user profiles.' : userErrorMessage(failure, 'User profiles could not be loaded.'));
       })
     ];
     return () => stops.forEach(stop => stop());
@@ -303,8 +299,7 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
   function focusOnboardingField(field) {
     const element = onboardingRefs.current[field];
     if (!element) return;
-    element.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-    element.focus?.({ preventScroll: true });
+    focusInvalidField(element);
   }
 
   function validateOnboardingForm() {
@@ -431,6 +426,7 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
         </header>
 
         <main className="page-viewport"><div className={`page-viewport-inner sa-page-${route}`}>
+          {route==='onboarding'&&Object.values(fieldErrors).find(Boolean)&&<div className="sa-alert sa-alert-error sa-validation-notice" role="alert"><Icon name="alert"/>{Object.values(fieldErrors).find(Boolean)}</div>}
           <PageHeader title={route === 'users' ? 'User directory' : route === 'accounts' ? 'Store accounts' : route === 'onboarding' ? 'Add a store' : 'Overview'}
             subtitle={route === 'users' ? 'Review staff accounts across store accounts.' : route === 'accounts' ? 'Review customer accounts and contacts.' : route === 'onboarding' ? 'Set up a customer account and its first Store Admin login.' : 'Monitor platform activity and manage customer accounts.'}
             actions={['accounts', 'overview'].includes(route) && <button type="button" className="button-primary" onClick={() => navigate('/platform/onboarding')}><Icon name="plus" /> Add store</button>} />
@@ -501,11 +497,10 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
       {selectedStore && <ModalPortal suppressRestoreFocusRing={pointerOpenedStore.current} onClose={() => setSelectedStoreId(null)}>
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <section ref={storeDialogRef} className="sa-store-detail-modal" role="dialog" aria-modal="true" aria-labelledby="sa-store-detail-title" onClick={event => event.stopPropagation()}>
-            <header><div><p className="sa-eyebrow">STORE ACCOUNT</p><h2 id="sa-store-detail-title">{selectedStore.name || selectedStore.id}</h2><p>{selectedShopProfile.legalName || selectedStoreAccount.businessType || 'Business profile'}</p></div><ModalCloseButton onClick={() => setSelectedStoreId(null)} aria-label="Close store details" /></header>
+            <header><div><p className="sa-eyebrow">STORE ACCOUNT</p><h2 id="sa-store-detail-title">{selectedStore.name || selectedStore.id}</h2><p>{selectedStoreAccount.businessType || 'Business profile'}</p></div><ModalCloseButton onClick={() => setSelectedStoreId(null)} aria-label="Close store details" /></header>
             <div className="sa-detail-content">
               <div className="sa-detail-section"><h3>Store overview</h3><DetailsList rows={[[ 'Status', <AccountStatusBadge status={selectedStore.status === 'ACTIVE' ? 'ACTIVE' : 'DEACTIVATED'} /> ], ['Created', formatDate(selectedStore.createdAt)], ['Store minimum margin', selectedMinimumMargin != null ? `${selectedMinimumMargin}%` : 'Not configured'], ...(selectedStoreAccount.businessType ? [['Business type', selectedStoreAccount.businessType]] : [])]} /></div>
-              <div className="sa-detail-section"><h3>Primary contact</h3><DetailsList rows={[[ 'Contact name', selectedStoreAccount.contactName || '—' ], ['Email', selectedShopProfile.email || selectedStoreAccount.contactEmail || '—'], ...(selectedShopProfile.phone || selectedStoreAccount.contactPhone ? [['Phone number', selectedShopProfile.phone || selectedStoreAccount.contactPhone]] : [])]} /></div>
-              {(selectedShopProfile.legalName || selectedShopProfile.address) && <div className="sa-detail-section"><h3>Shop profile</h3><DetailsList rows={[...(selectedShopProfile.legalName ? [['Legal company name', selectedShopProfile.legalName]] : []), ...(selectedShopProfile.address ? [['Shop address', selectedShopProfile.address]] : [])]} /></div>}
+              <div className="sa-detail-section"><h3>Primary contact</h3><DetailsList rows={[[ 'Contact name', selectedStoreAccount.contactName || '—' ], ['Email', selectedStoreAccount.contactEmail || '—'], ...(selectedStoreAccount.contactPhone ? [['Phone number', selectedStoreAccount.contactPhone]] : [])]} /></div>
               <div className="sa-detail-section"><h3>Store users ({selectedUsers.length})</h3>
                 {usersError ? <p role="alert">{usersError}</p> : !usersLoaded ? <p>Loading users…</p> : selectedUsers.length ? <ReadOnlyStaffTable users={selectedUsers} showStore={false} onSelect={setSelectedStoreUser} /> : <p>No users found.</p>}
               </div>

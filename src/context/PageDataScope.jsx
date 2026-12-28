@@ -7,11 +7,12 @@ const screens = {
   '/items/products': ['products', 'categories', 'brands', 'productCosts', 'stock'],
   '/items/products/pricing': ['products', 'categories', 'productCosts', 'orders', 'receipts', 'stock', 'pricing'],
   '/items/pricing': ['products', 'categories', 'productCosts', 'orders', 'receipts', 'stock', 'pricing'],
-  '/items/categories': ['categories', 'products', 'brands'],
-  '/items/departments': ['categories', 'products', 'brands'],
-  '/items/subcategories': ['categories', 'products'],
-  '/items/brands': ['brands', 'categories', 'products'],
+  '/items/categories': ['categories', 'products', 'brands', 'productCosts', 'orders', 'receipts', 'stock', 'pricing'],
+  '/items/departments': ['categories', 'products', 'brands', 'productCosts', 'orders', 'receipts', 'stock', 'pricing'],
+  '/items/subcategories': ['categories', 'products', 'productCosts', 'orders', 'receipts', 'stock', 'pricing'],
+  '/items/brands': ['brands', 'categories', 'products', 'productCosts', 'orders', 'receipts', 'stock', 'pricing'],
   '/inventory/stock': ['products', 'categories', 'productCosts', 'orders', 'stock', 'pricing'],
+  '/settings': ['products', 'categories', 'productCosts', 'orders', 'receipts', 'stock', 'pricing'],
   '/inventory/ledger': ['products', 'movements'],
   '/purchases/suppliers': ['suppliers', 'products', 'orders'],
   '/purchases/requisitions': ['products', 'categories', 'suppliers', 'productCosts', 'requisitions', 'orders', 'stock'],
@@ -33,15 +34,10 @@ const actions = {
   addCategory: ['categories', 'products'],
   addBrand: ['brands', 'categories', 'products'],
   addSupplier: ['suppliers', 'products'],
-  adjustStock: ['products', 'categories', 'stock'],
+  adjustStock: ['products', 'categories', 'productCosts', 'orders', 'stock', 'pricing'],
   createPR: ['products', 'categories', 'requisitions', 'orders', 'stock'],
   createPO: ['products', 'categories', 'suppliers', 'requisitions', 'orders', 'stock'],
 };
-
-// Directory screens use product identities for counts, not selling prices.
-const directoryPaths = new Set([
-  '/items/categories', '/items/departments', '/items/subcategories', '/items/brands',
-]);
 
 const ScopeContext = createContext(null);
 export function PageDataScope({ children }) {
@@ -56,11 +52,12 @@ export function PageDataScope({ children }) {
     for (const action of openActions.split(',')) {
       for (const field of actions[action] || []) fields.add(field);
     }
-    if ((fields.has('products') && !directoryPaths.has(pathname)) || fields.has('pricing') || openActions) {
+    if (fields.has('products') || fields.has('pricing') || openActions) {
       fields.add('retailPrices');
     }
     return { needs: field => fields.has(field), pathname, setOpenActions, setNotificationsOpen };
   }, [pathname, openActions, notificationsOpen]);
   return <ScopeContext.Provider value={scope}>{children}</ScopeContext.Provider>;
 }
+// eslint-disable-next-line react-refresh/only-export-components -- Shared provider hooks and action helpers intentionally live with their UI module.
 export const usePageDataScope = () => useContext(ScopeContext);

@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { finishAction } from '../../hooks/actionFeedback';
 import Form from '../ui/Form';
 import Button from '../ui/Button';
@@ -14,6 +15,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import ProductMultiSelect from './ProductMultiSelect';
 import { prQuantityIssue } from '../../utils/prQuantity';
+import {focusInvalidField} from '../../utils/fieldVisibility';
 
 export default function CreatePRModal({ isOpen, onClose, onSaved, prefillProduct = null, existingPR = null }) {
   const { products, createPurchaseRequisition, resubmitPurchaseRequisition, getIncomingQtyForProduct } = useData();
@@ -33,6 +35,7 @@ export default function CreatePRModal({ isOpen, onClose, onSaved, prefillProduct
   const [error, setError] = useState('');
   const [quantityErrorId, setQuantityErrorId] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- Snapshot the request on open or source change without overwriting edits on live updates. */
   useEffect(() => {
     if (isOpen) {
       setPriority(existingPR?.priority || 'NORMAL');
@@ -64,6 +67,7 @@ export default function CreatePRModal({ isOpen, onClose, onSaved, prefillProduct
       }
     }
   }, [isOpen, prefillProduct?.id, existingPR?.id]);
+  /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
 
   if (!isOpen) return null;
 
@@ -114,8 +118,7 @@ export default function CreatePRModal({ isOpen, onClose, onSaved, prefillProduct
     if (invalidQuantity) {
       setError(invalidQuantity.message);
       setQuantityErrorId(invalidQuantity.productId);
-      quantityRefs.current[invalidQuantity.productId]?.focus();
-      quantityRefs.current[invalidQuantity.productId]?.scrollIntoView({ block: 'center' });
+      focusInvalidField(quantityRefs.current[invalidQuantity.productId]);
       return;
     }
     const items = prItems.map(item => ({ ...item, requestedQty: Number(item.requestedQty) }));
@@ -139,7 +142,7 @@ export default function CreatePRModal({ isOpen, onClose, onSaved, prefillProduct
         setError(res.message || 'Failed to create Purchase Requisition.');
       }
     } catch (err) {
-      setError(err.message || 'Error creating PR.');
+      setError(userErrorMessage(err, 'Error creating PR.'));
     } finally {
       setIsSubmitting(false);
     }

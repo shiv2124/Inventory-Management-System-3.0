@@ -32,8 +32,11 @@ export function stockSummary(groups, layers, pricePaise, rule, today, physical) 
   const result = { physical, sellable: 0, pending: 0, blocked: 0, unallocated: 0 };
   let tracked = 0;
   for (const layer of Object.values(layers)) {
-    const quantity = Number(layer.quantity) || 0;
-    tracked += quantity;
+    const total = Number(layer.quantity) || 0;
+    const damaged = Math.min(total, Math.max(0, Number(layer.damagedQuantity) || 0));
+    const quantity = total - damaged;
+    tracked += total;
+    result.blocked += damaged;
     const state = stockEligibility(layer, groups[layer.batchId] || { blocked: true }, pricePaise, rule, today);
     if (state === 'READY') result.sellable += quantity;
     else if (state === 'BLOCKED') result.blocked += quantity;
@@ -43,14 +46,15 @@ export function stockSummary(groups, layers, pricePaise, rule, today, physical) 
   return result;
 }
 export function allocateSale(groups, layers, quantity, pricePaise, rule, today, rotation = 'FEFO') {
-  const eligible = Object.entries(layers).filter(([, layer]) => layer.quantity > 0 && stockEligibility(layer, groups[layer.batchId], pricePaise, rule, today) === 'READY');
+  const available = layer => Math.max(0, Math.round((layer.quantity - (layer.damagedQuantity || 0)) * 1000) / 1000);
+  const eligible = Object.entries(layers).filter(([, layer]) => available(layer) > 0 && stockEligibility(layer, groups[layer.batchId], pricePaise, rule, today) === 'READY');
   eligible.sort(([, a], [, b]) => (rotation === 'FIFO' ? 0 : (groups[a.batchId].expiryDate || '9999').localeCompare(groups[b.batchId].expiryDate || '9999')) || a.receivedAt.localeCompare(b.receivedAt));
   let remaining = quantity;
   const allocations = [];
   for (const [layerId, layer] of eligible) {
-    const take = Math.min(remaining, layer.quantity);
+    const take = Math.min(remaining, available(layer));
     if (take > 0) allocations.push({ layerId, batchId: layer.batchId, quantity: take, unitCostPaise: layer.unitCostPaise });
-    remaining -= take;
+    remaining = Math.round((remaining - take) * 1000) / 1000;
     if (remaining <= 0) break;
   }
   if (remaining > 0) throw new Error('Not enough priced, eligible batch stock. Set up existing stock details first.');

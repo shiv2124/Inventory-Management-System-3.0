@@ -1,309 +1,160 @@
-import { finishAction } from '../../hooks/actionFeedback';
-import Form from '../ui/Form';
-import NumberInput from '../ui/NumberInput';
-import Icon from '../ui/Icon';
-import ModalCloseButton from '../ui/ModalCloseButton';
-import Button from '../ui/Button';
-import Select from '../ui/Select';
-import ModalPortal from '../ui/ModalPortal';
-import CustomSelect from '../common/CustomSelect';
-// src/components/products/AdjustStockModal.jsx
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useRef, useState } from 'react';
 import { useData } from '../../context/DataContext';
+import { useAuth } from '../../context/AuthContext';
+import { usePricing } from '../../context/PricingContext';
+import { db, auth } from '../../config/firebase';
+import { saveStockAdjustment, saveMultiStockAdjustment } from '../../services/stockAdjustmentStore';
+import { planStockAdjustment, damagedUnits } from '../../services/stockAdjustments';
+import { buildPricingView } from '../../services/pricingView';
+import { projectAvailability } from '../../services/liveInventory';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
+import { finishAction } from '../../hooks/actionFeedback';
+import { focusInvalidField } from '../../utils/fieldVisibility';
+import Form from '../ui/Form';
+import Button from '../ui/Button';
+import ModalPortal from '../ui/ModalPortal';
+import ModalCloseButton from '../ui/ModalCloseButton';
+import CustomSelect from '../common/CustomSelect';
+import { DatePicker } from '../ui/DatePicker';
+import Icon from '../ui/Icon';
 
-export default function AdjustStockModal({ isOpen, onClose, product = null, onSaved }) {
-  const { products, adjustStock } = useData();
-  const modalRef = useRef(null);
-  const productSearchRef = useRef(null);
-  const qtyRef = useRef(null);
-  const reasonRef = useRef(null);
-  const submitBtnRef = useRef(null);
-  const closeTimerRef = useRef(null);
-
-  useModalFocusTrap(isOpen, onClose, modalRef, productSearchRef);
-
-  const activeProducts = useMemo(
-    () => products.filter(p => p.status !== 'ARCHIVED'),
-    [products]
-  );
-
-  const [selectedProductId, setSelectedProductId] = useState('');
-  const [adjustmentType, setAdjustmentType] = useState('ADD'); // 'ADD' or 'DEDUCT'
-  const [quantity, setQuantity] = useState('');
-  const [reason, setReason] = useState('Restock / Shipment Arrival');
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (isOpen) {
-      const initialProd = product || activeProducts[0] || null;
-      setSelectedProductId(initialProd?.id || '');
-      setAdjustmentType('ADD');
-      setQuantity('');
-      setReason('Restock / Shipment Arrival');
-      setError('');
-      setSuccess('');
-      setIsSubmitting(false);
-    }
-    return () => {
-      if (closeTimerRef.current) {
-        clearTimeout(closeTimerRef.current);
-        closeTimerRef.current = null;
+const actions = [
+  {value:'MARK_DAMAGED',label:'Mark units as damaged'},
+  {value:'FOUND',label:'Add found stock'},
+  {value:'REMOVE',label:'Remove lost / count correction'},
+  {value:'DISCARD_DAMAGED',label:'Discard damaged units'},
+  {value:'DISCARD_EXPIRED',label:'Discard expired units'},
+];
+const money = paise => paise == null ? '—' : '₹'+(paise/100).toFixed(2);
+const Required = () => <span className="text-rose-600" aria-hidden="true"> *</span>;
+export default function AdjustStockModal(props) {
+  if(!props.isOpen)return null;
+  return <AdjustStockForm key={[props.product?.id,props.initialAction,props.initialLayer].join('|')} {...props}/>;
+}
+function AdjustStockForm({onClose,product=null,initialAction='',initialLayer='',onSaved}) {
+  const {products,categories,stockCostOrders}=useData(), {can,currentUser}=useAuth();
+  const {stockInputs,batchLabels,prices,policies}=usePricing();
+  const modal=useRef(null), first=useRef(null), actionRef=useRef(null), form=useRef(null);
+  const [productId,setProduct]=useState(product?.id||''),[action,setAction]=useState(initialAction||'MARK_DAMAGED');
+  const [quantities,setQuantities]=useState(initialLayer?{[initialLayer]:''}:{});
+  const [newBatch,setNewBatch]=useState(false),[quantity,setQuantity]=useState(''),[reason,setReason]=useState('');
+  const [mrp,setMrp]=useState(''),[cost,setCost]=useState(''),[expiry,setExpiry]=useState('');
+  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [expiredAcknowledged,setExpiredAcknowledged]=useState(false);
+  useModalFocusTrap(true,onClose,modal,product?undefined:first);
+  const target=products.find(p=>p.id===productId);
+  const today=stockInputs?.date||new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
+  const view=target&&stockInputs?buildPricingView(target,categories,stockInputs,batchLabels,stockCostOrders||[],prices,policies,can):null;
+  const groups=stockInputs?.batches[productId]?.groups||{}, labels=batchLabels[productId]?.groups||{};
+  const layers=Object.entries(stockInputs?.receipts[productId]?.layers||{}).map(([id,l])=>({
+    ...l,id,group:{...groups[l.batchId],...labels[l.batchId]},
+    unitCostPaise:view?.layers.find(x=>x.id===id)?.unitCostPaise
+  }));
+  const eligible=l=>{
+    const damaged=damagedUnits(l), expired=Boolean(l.group.expiryDate&&l.group.expiryDate<today);
+    if(action==='FOUND')return Boolean(labels[l.batchId]);
+    if(action==='DISCARD_DAMAGED')return damaged>0;
+    if(action==='DISCARD_EXPIRED')return expired&&l.quantity>damaged;
+    if(action==='MARK_DAMAGED')return !expired&&l.quantity>damaged;
+    return l.quantity>damaged;
+  };
+  const available=layers.filter(eligible);
+  const rows=Object.entries(quantities).filter(([,q])=>Number(q)>0).map(([layerId,q])=>({layerId,quantity:q}));
+  let preview=null;
+  if(target&&stockInputs&&!newBatch&&rows.length){
+    try{
+      const receipts=structuredClone(stockInputs.receipts),batches=structuredClone(stockInputs.batches);
+      let delta=0;
+      for(const row of rows){
+        const layer=layers.find(l=>l.id===row.layerId);
+        if(!layer)throw new Error('Unknown batch');
+        const plan=planStockAdjustment({action,quantity:row.quantity,layer,group:layer.group,today});
+        Object.assign(receipts[productId].layers[row.layerId],{quantity:plan.layerQuantity,damagedQuantity:plan.damagedQuantity});
+        batches[productId].groups[layer.batchId].quantity+=plan.delta;
+        delta+=plan.delta;
       }
-    };
-  }, [isOpen, product?.id]);
-
-  if (!isOpen) return null;
-
-  const targetProduct = activeProducts.find(p => p.id === selectedProductId) || null;
-  const unitLabel = targetProduct?.unit || 'pcs';
-  const currentQty = Number(targetProduct?.stockQuantity) || 0;
-  const fractional = ['kg','gm','g','litre','l','ml'].includes(unitLabel);
-  const inputQty = Number(quantity) || 0;
-  const delta = adjustmentType === 'ADD' ? inputQty : -inputQty;
-  const projectedStock = Math.max(0, currentQty + delta);
-
-  function validateQuantity() {
-    if (!targetProduct) {
-      setError('Please select a product to adjust.');
-      productSearchRef.current?.focus();
-      return false;
-    }
-
-    if (!quantity.toString().trim() || !Number.isFinite(Number(quantity)) || inputQty <= 0 || inputQty > 100000 || (!fractional && !Number.isInteger(inputQty))) {
-      setError('Please enter a valid quantity of at least 1.');
-      qtyRef.current?.focus();
-      return false;
-    }
-
-    if (adjustmentType === 'DEDUCT' && inputQty > currentQty) {
-      setError(`Cannot deduct ${inputQty} ${unitLabel}. Current stock is only ${currentQty} ${unitLabel}.`);
-      qtyRef.current?.focus();
-      return false;
-    }
-
-    return true;
+      const before=projectAvailability([target],categories,stockInputs)[productId];
+      const after=projectAvailability([{...target,stockQuantity:Number(target.stockQuantity)+delta}],categories,{...stockInputs,receipts,batches})[productId];
+      preview={before,after};
+    }catch{/* Invalid quantities are explained on submission. */}
   }
-
-  function handleQtyKeyDown(e) {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      setError('');
-      if (validateQuantity()) {
-        reasonRef.current?.focus();
+  const canNew=['stock_adjust','products_view_cost','mrp_view','mrp_record'].every(can);
+  function changeAction(v){setAction(v);setQuantities({});setNewBatch(false);setError('');}
+  function setRow(id,v){setQuantities(prev=>({...prev,[id]:v}));setError('');}
+  async function submit(e){
+    e.preventDefault();if(busy)return;setError('');
+    let invalidField=null;
+    try{
+      if(!target){invalidField=first.current;throw new Error('Select a product.');}
+      if(!can('mrp_view'))throw new Error('MRP viewing permission is required to adjust receipt batches.');
+      if(!reason.trim()){invalidField=form.current?.querySelector('[data-adjust-field="Reason"]');throw new Error('Enter a reason for this adjustment.');}
+      if(newBatch){
+        if(!canNew||!(Number(quantity)>0)){invalidField=form.current?.querySelector('[data-adjust-field="Quantity"]');throw new Error('Enter new batch details and quantity.');}
+        if(expiry&&expiry<today&&!expiredAcknowledged){invalidField=form.current?.querySelector('[data-expired-confirm]');throw new Error('Confirm that this expired stock will remain blocked from sale.');}
+      }else{
+        if(!rows.length){invalidField=form.current?.querySelector('[data-adjust-quantity]');throw new Error('Enter a quantity for at least one eligible batch.');}
+        if(rows.length>4){invalidField=form.current?.querySelectorAll('[data-adjust-quantity]')[4];throw new Error('Adjust up to four batches at a time.');}
+        for(const row of rows){
+          invalidField=[...form.current.querySelectorAll('[data-adjust-quantity]')].find(el=>el.dataset.adjustQuantity===row.layerId);
+          const layer=available.find(l=>l.id===row.layerId);
+          if(!layer)throw new Error('This batch is not eligible for the selected adjustment.');
+          planStockAdjustment({action,quantity:row.quantity,layer,group:layer.group,today});
+        }
       }
-    }
+      invalidField=null;
+      setBusy(true);
+      const userName=currentUser?.name||currentUser?.displayName||'Staff';
+      if(!newBatch&&rows.length>1)await saveMultiStockAdjustment(db,auth.currentUser?.uid,{productId,action,rows,reason,userName});
+      else await saveStockAdjustment(db,auth.currentUser?.uid,{productId,action,quantity:newBatch?quantity:rows[0].quantity,reason,
+        layerId:rows[0]?.layerId,newBatch,mrp,unitCost:cost,expiryDate:expiry,userName});
+      finishAction({message:'Stock adjustment recorded.',onClose,onSaved,item:target});
+    }catch(e){setError(e.message||'Could not save adjustment.');if(invalidField)window.requestAnimationFrame(()=>focusInvalidField(invalidField));}finally{setBusy(false);}
   }
-
-
-  async function handleSubmit(e) {
-    e.preventDefault();
-    if (isSubmitting || success) return;
-
-    setError('');
-    setSuccess('');
-
-    if (!validateQuantity()) return;
-
-    setIsSubmitting(true);
-    try {
-      const res = await adjustStock(targetProduct.id, delta, reason);
-      if (res.success) {
-        finishAction({ message: 'Stock adjusted successfully.', onClose, onSaved, item: targetProduct });
-        return;
-      } else {
-        setError(res.message || 'Failed to update stock.');
-      }
-    } catch (err) {
-      setError(err?.message || 'Unexpected error while updating stock.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
-
-  return (
-    <ModalPortal onClose={onClose}>
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-      <div
-        ref={modalRef}
-        aria-busy={isSubmitting}
-        className="bg-white rounded-2xl max-w-md max-h-[calc(100dvh-2rem)] overflow-hidden flex flex-col w-full px-6 pt-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-lg font-bold">{"\n              "}<Icon name="sliders" />{"\n            "}</div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900">Adjust Inventory Stock</h3>
-              <p className="text-xs text-slate-500">
-                {targetProduct ? `${targetProduct.name} (${unitLabel})` : 'Search & select a product'}
-              </p>
+  const field=(label,value,set,type='text')=>type==='date'
+    ? <div className="block font-semibold">{label}<Required/><DatePicker native keyboardNavigation className="w-full mt-1" ariaLabel={label} value={value} onChange={e=>set(e.target.value)} disabled={busy}/></div>
+    : <label className="block font-semibold">{label}<Required/><input required data-adjust-field={label} className="form-input w-full mt-1" type={type} step={type==='number'?(label==='Quantity'?'0.001':'0.01'):undefined} maxLength={label==='Reason'?250:undefined} value={value} onChange={e=>set(e.target.value)} disabled={busy}/></label>;
+  return <ModalPortal onClose={onClose}><div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+    <section ref={modal} role="dialog" aria-modal="true" aria-label="Adjust stock" className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[90dvh] flex flex-col overflow-hidden">
+      <header className="flex justify-between items-center px-6 py-4 border-b border-slate-200 bg-slate-50/75 shrink-0"><div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-blue-50 text-blue-600"><Icon name="sliders"/></span><div><h2 className="font-bold text-lg text-slate-900">Adjust stock</h2><p className="text-sm text-slate-500">Check receipt details and enter quantities for the batches being adjusted.</p></div></div><ModalCloseButton onClick={onClose} disabled={busy}/></header>
+      <Form ref={form} onSubmit={submit} className="flex flex-col min-h-0 flex-1 text-xs">
+        <div className="overflow-y-auto p-6 space-y-4">
+          {error&&<p role="alert" className="stock-inline-warning">{error}</p>}
+          {!can('mrp_view')&&<p role="alert" className="stock-inline-warning">MRP viewing permission is required to adjust receipt batches.</p>}
+          <div><label className="block font-semibold mb-1">Product<Required/></label><CustomSelect ref={first} searchable menuPlacement="floating" value={productId} disabled={busy||Boolean(product)}
+            placeholder="Select product" ariaLabel="Product" options={products.filter(p=>p.status==='ACTIVE'||p.id===productId).map(p=>({value:p.id,label:p.name+' · '+(p.sku||'')}))}
+            onChange={v=>{setProduct(v);setQuantities({});setNewBatch(false);setError('');}} onSelectAndNext={()=>actionRef.current?.focus()}/></div>
+          <div><label className="block font-semibold mb-1">Adjustment<Required/></label><CustomSelect ref={actionRef} menuPlacement="floating" value={action} options={actions} ariaLabel="Adjustment" disabled={busy}
+            onChange={changeAction} onSelectAndNext={()=>form.current?.querySelector('[data-adjust-next]')?.focus()}/></div>
+          {action==='FOUND'&&canNew&&<label className="flex gap-2 items-center"><input data-adjust-next type="checkbox" checked={newBatch} onChange={e=>{setNewBatch(e.target.checked);setQuantities({});}}/> Found stock belongs to a new batch</label>}
+          {newBatch?<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {field('Purchase cost',cost,setCost,'number')}
+            {field('Printed MRP',mrp,setMrp,'number')}{field('Expiry date',expiry,v=>{setExpiry(v);setExpiredAcknowledged(false);},'date')}
+            {field('Quantity',quantity,setQuantity,'number')}
+            {expiry&&expiry<today&&<label className="stock-inline-warning sm:col-span-2"><input data-expired-confirm type="checkbox" checked={expiredAcknowledged} onChange={e=>setExpiredAcknowledged(e.target.checked)}/> This batch has expired. Confirm to record it as blocked stock.</label>}
+          </div>:target&&<div>
+            <h3 className="font-semibold mb-2">Receipt batches</h3>
+            <p className="text-slate-500 mb-2">Enter quantities for up to 4 batches per adjustment.</p>
+            {!stockInputs?<p>Loading batch details…</p>:!available.length?<p className="text-slate-500">No eligible stock in this product for this adjustment.</p>:
+            <div className="overflow-x-auto"><table className="w-full text-left"><thead className="text-xs text-slate-500"><tr>
+              {['Batch','Supplier',...(can('products_view_cost')?['Cost']:[]),...(can('mrp_view')?['MRP']:[]),'Expiry','Physical','Damaged','Adjust qty'].map(s=><th key={s} className="p-2 whitespace-nowrap">{s}{s==='Adjust qty'&&<Required/>}</th>)}
+            </tr></thead><tbody>{available.map(l=><tr key={l.id} className="border-t border-slate-200">
+              <td className="p-2 break-all">{l.group.batchNumber||l.batchId}</td><td className="p-2">{l.supplierName||'—'}</td>
+              {can('products_view_cost')&&<td className="p-2">{money(l.unitCostPaise)}</td>}{can('mrp_view')&&<td className="p-2">{money(l.group.mrpPaise)}</td>}
+              <td className="p-2 whitespace-nowrap">{l.group.expiryDate||'—'}</td><td className="p-2">{l.quantity}</td><td className="p-2">{damagedUnits(l)}</td>
+              <td className="p-2"><input data-adjust-next data-adjust-quantity={l.id} aria-label={'Adjust quantity for '+(l.group.batchNumber||l.batchId)} type="number" min="0" step="0.001" className="form-input w-24" value={quantities[l.id]||''} onChange={e=>setRow(l.id,e.target.value)} disabled={busy}/></td>
+            </tr>)}</tbody></table></div>}
+            {rows.length>0&&<p className="text-slate-500 mt-2">Selected {rows.length} batch(es) · {rows.reduce((s,r)=>s+Number(r.quantity),0)} units</p>}
+          </div>}
+          {preview&&<div className="rounded-lg border border-slate-200 p-3">
+            <h3 className="font-semibold mb-2">Before / after preview</h3>
+            <div className="flex flex-wrap gap-x-5 gap-y-1">
+              {[['Physical','physical'],['Sellable','sellable'],['Blocked / expired','blocked']].map(([label,key])=><span key={key}>{label}: {preview.before?.[key]??0} → {preview.after?.[key]??0}</span>)}
             </div>
-          </div>
-          <ModalCloseButton disabled={isSubmitting} onClick={onClose} />
+          </div>}
+          {field('Reason',reason,setReason)}
         </div>
-
-        {/* Custom Error / Success Notifications */}
-        {error && (
-          <div role="alert" className="mt-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">{"\n            "}<Icon name="alert" />{" "}{error}
-          </div>
-        )}
-
-        {success && (
-          <div role="status" className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-medium">{"\n            "}<Icon name="check" />{" "}{success}
-          </div>
-        )}
-
-        {/* Form */}
-        <Form noValidate onSubmit={handleSubmit} className="modal-entry-form -mx-6 pt-4 space-y-4 text-xs">
-          <div>
-            <label className="block font-semibold text-slate-700 mb-1">Select Product <span className="text-rose-500">*</span></label>
-            <CustomSelect ref={productSearchRef} searchable menuPlacement="floating"
-              ariaLabel="Select product" placeholder="Search product by name, SKU or barcode..."
-              disabled={isSubmitting} value={selectedProductId}
-              options={activeProducts.map(p => ({
-                value: p.id, label: [p.name, p.sku, p.barcode].filter(Boolean).join(' · '),
-                stock: Number(p.stockQuantity || 0) + ' ' + (p.unit || 'pcs'),
-              }))}
-              renderOption={option => <><span className="truncate">{option.label}</span><strong>{option.stock}</strong></>}
-              onChange={id => {
-                if (id !== selectedProductId) setQuantity('');
-                setSelectedProductId(id);
-                setError('');
-              }}
-              onSelectAndNext={() => qtyRef.current?.focus()} />
-          </div>
-
-          {/* Current Stock Banner */}
-          {targetProduct && (
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-600">Current Shelf Stock:</span>
-              <span className="text-sm font-bold text-slate-900">{currentQty} {unitLabel}</span>
-            </div>
-          )}
-
-          {/* Action Type: Add or Deduct */}
-          <div>
-            <label className="block font-semibold text-slate-700 mb-1.5">Adjustment Action</label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => {
-                  setAdjustmentType('ADD');
-                  setReason('Restock / Shipment Arrival');
-                  setError('');
-                }}
-                className={`py-2 px-3 rounded-xl font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60 ${
-                  adjustmentType === 'ADD'
-                    ? 'bg-emerald-50 border-emerald-300 text-emerald-700 shadow-2xs'
-                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                <span><Icon name="plus" /></span> Add Stock (Restock)
-              </button>
-
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => {
-                  setAdjustmentType('DEDUCT');
-                  setReason('Damaged / Leaked / Broken');
-                  setError('');
-                }}
-                className={`py-2 px-3 rounded-xl font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60 ${
-                  adjustmentType === 'DEDUCT'
-                    ? 'bg-rose-50 border-rose-300 text-rose-700 shadow-2xs'
-                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                <span><Icon name="minus" /></span> Deduct (Loss/Damage)
-              </button>
-            </div>
-          </div>
-
-          {/* Quantity Input */}
-          <div>
-            <label className="block font-semibold text-slate-700 mb-1">
-              Quantity to {adjustmentType === 'ADD' ? 'Add' : 'Deduct'} ({unitLabel}) <span className="text-rose-500">*</span>
-            </label>
-            <NumberInput step={fractional ? 0.001 : 1} precision={fractional ? 3 : 0} min={fractional ? 0.001 : 1} max={100000}
-              ref={qtyRef}
-              
-              disabled={isSubmitting}
-              placeholder="e.g. 10"
-              value={quantity}
-              onWheel={e => e.currentTarget.blur()}
-              onChange={e => {
-                setQuantity(e.target.value);
-                setError('');
-              }}
-              onKeyDown={handleQtyKeyDown}
-              className="w-full font-bold"
-            />
-          </div>
-
-          {/* Reason Selector */}
-          <div>
-            <label className="block font-semibold text-slate-700 mb-1">Reason / Note</label>
-            <Select
-              ref={reasonRef}
-              disabled={isSubmitting}
-              value={reason}
-              onChange={e => setReason(e.target.value)}
-              onSelectAndNext={() => submitBtnRef.current?.focus()}
-              className="form-select w-full disabled:opacity-60"
-            >
-              {adjustmentType === 'ADD' ? (
-                <>
-                  <option value="Restock / Shipment Arrival">New Restock / Shipment Arrival</option>
-                  <option value="Stock Audit / Count Correction">Stock Audit Count (+)</option>
-                  <option value="Customer Return to Shelf">Customer Return to Shelf</option>
-                  <option value="Sample / Promo Inward">Supplier Sample Inward</option>
-                </>
-              ) : (
-                <>
-                  <option value="Damaged / Leaked / Broken">Damaged / Broken Packaging</option>
-                  <option value="Expired / Past Best-Before Date">Expired / Best-Before Date</option>
-                  <option value="Shrinkage / Thefts / Lost">Lost / Inventory Shrinkage</option>
-                  <option value="Audit Count Correction (-)">Audit Correction (-)</option>
-                </>
-              )}
-            </Select>
-          </div>
-
-          {/* Projected Stock Preview */}
-          {targetProduct && inputQty > 0 && (
-            <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-blue-900 flex items-center justify-between">
-              <span className="font-semibold">Projected New Stock:</span>
-              <span className="font-bold text-sm">
-                {currentQty} {adjustmentType === 'ADD' ? '+' : '-'} {inputQty} = {projectedStock} {unitLabel}
-              </span>
-            </div>
-          )}
-
-          {/* Actions */}
-          <div className="sticky-form-actions flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-            
-            <Button
-              ref={submitBtnRef}
-              type="submit"
-              disabled={isSubmitting || Boolean(success) || !targetProduct}
-            >
-              {isSubmitting
-                ? adjustmentType === 'ADD'
-                  ? 'Processing Restock...'
-                  : 'Processing Deduction...'
-                : adjustmentType === 'ADD'
-                ? 'Confirm Restock'
-                : 'Confirm Deduction'}
-            </Button>
-          </div>
-        </Form>
-      </div>
-    </div>
-    </ModalPortal>
-  );
+        <footer className="adjust-stock-footer shrink-0 border-t border-slate-200 bg-white px-6 py-4 flex justify-end gap-2"><Button type="submit" disabled={busy||!target}>{busy?'Saving…':'Record adjustment'}</Button></footer>
+      </Form>
+    </section>
+  </div></ModalPortal>;
 }

@@ -1,3 +1,4 @@
+import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { finishAction } from '../../hooks/actionFeedback';
 import Form from '../ui/Form';
 import Icon from '../ui/Icon';
@@ -55,6 +56,7 @@ export default function AddCategoryModal({
 
   const wasOpenRef = useRef(false);
 
+  /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- Initialize the form once when opened; live category updates must not overwrite the draft. */
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
       if (categoryToEdit) {
@@ -70,9 +72,11 @@ export default function AddCategoryModal({
     }
     wasOpenRef.current = isOpen;
   }, [isOpen, presetParentId, forceSubCategory, categoryToEdit, initialName]);
+  /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
 
   useEffect(() => {
     if (!success) return;
+    modalRef.current?.querySelector('.modal-entry-body')?.scrollTo({top:0});
     const timer = setTimeout(() => setSuccess(''), 4000);
     return () => clearTimeout(timer);
   }, [success]);
@@ -139,7 +143,7 @@ export default function AddCategoryModal({
         nameRef.current?.focus();
       }
     } catch (err) {
-      setError(err.message || 'An unexpected error occurred.');
+      setError(userErrorMessage(err, 'An unexpected error occurred.'));
       setIsSubmitting(false);
     }
   }
@@ -176,19 +180,18 @@ export default function AddCategoryModal({
           <ModalCloseButton onClick={onClose} />
         </div>
 
+        {/* Form */}
+        <Form onSubmit={handleSubmit} className="modal-entry-form -mx-6 pt-4 space-y-4">
         {/* Notifications */}
         {error && (
-          <div className="mt-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">{"\n            "}<Icon name="alert" />{" "}{error}
+          <div role="alert" className="mt-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">{"\n            "}<Icon name="alert" />{" "}{error}
           </div>
         )}
 
         {success && (
-          <div className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-medium">{"\n            "}<Icon name="check" />{" "}{success}
+          <div role="status" className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-medium">{"\n            "}<Icon name="check" />{" "}{success}
           </div>
         )}
-
-        {/* Form */}
-        <Form onSubmit={handleSubmit} className="modal-entry-form -mx-6 pt-4 space-y-4">
 
           {/* Category Selector (ONLY shown when adding/editing a Sub-Category) */}
           {isCreatingSubCategory && (

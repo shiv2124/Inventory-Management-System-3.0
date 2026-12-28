@@ -50,15 +50,19 @@ export function buildPricingView(product,categories,inputs,labels,orders,prices,
   if(!base)return null;
   const financial=new Map(base.layers.map(l=>[l.id,l])),price=prices[product.id]?.pricePaise;
   const rule=minimumMargin(product,categories,policies),stamp=effectiveStamp(product,categories,inputs.policyVersions);
-  const groups=base.groups.map(g=>({...g,expiryDate:g.expiryDate||Object.values(inputs.receipts[product.id]?.layers||{}).find(l=>l.batchId===g.id)?.expiryDate||'',sellable:0,pending:0,blocked:0}));
+  const groups=base.groups.map(g=>({...g,expiryDate:g.expiryDate||Object.values(inputs.receipts[product.id]?.layers||{}).find(l=>l.batchId===g.id)?.expiryDate||'',sellable:0,pending:0,blockedQuantity:0}));
   const groupMap=Object.fromEntries(groups.map(g=>[g.id,g]));
   const canDiagnose=['products_view_cost','selling_price_view','mrp_view','margin_view'].every(can);
   const layers=Object.entries(inputs.receipts[product.id]?.layers||{}).map(([id,source])=>{
     const group=groupMap[source.batchId],approval=inputs.approvals[product.id]?.layers?.[id];
+    const damaged=Math.min(Number(source.quantity)||0,Math.max(0,Number(source.damagedQuantity)||0));
     const blocked=!group||group.blocked||group.expiryDate&&group.expiryDate<inputs.date;
     const ready=!blocked&&sparkLayerReady({sparkApproval:approval},inputs.priceVersions[product.id]?.version,stamp,inputs.date)&&approval?.epoch===inputs.policyVersions.__epoch?.version;
-    const availability=blocked?'blocked':ready?'sellable':'pending';
-    if(group)group[availability]+=Number(source.quantity)||0;
+    const availability=blocked||damaged===Number(source.quantity)?'blocked':ready?'sellable':'pending';
+    if(group){
+      group.blockedQuantity+=damaged;
+      group[blocked?'blockedQuantity':ready?'sellable':'pending']+=Math.max(0,(Number(source.quantity)||0)-damaged);
+    }
     const receipt=receipts.find(r=>r.id===source.grnId),order=orders.find(r=>r.id===source.poId);
     const originalQty=receipt?.receivedItems?.find(l=>l.productId===product.id)?.batchAllocations?.filter(g=>g.batchId===source.batchId).reduce((sum,g)=>sum+Number(g.quantity||0),0);
     const f=financial.get(id),unitCostPaise=f?.unitCostPaise??null;
@@ -90,16 +94,19 @@ export function previewPrice(view,product,candidate,date,storeMinimum) {
   const totals={sellable:0,pending:0,blocked:0,unallocated:view.summary.unallocated},rows=[];
   let mrpConflict=0,marginConflict=0,incompletePricing=0;
   for(const layer of view.layers){
-    if(!(layer.quantity>0))continue;
+    const available=Math.max(0,(Number(layer.quantity)||0)-(Number(layer.damagedQuantity)||0));
+    if(!available)continue;
     const group=view.groups.find(g=>g.id===layer.batchId);
     // A changed price never inherits an exception approved for a different price.
     const issue=diagnoseReceipt(layer,group,price,view.rule,date,product);
-    totals[issue==='READY'?'sellable':issue==='BLOCKED'?'blocked':'pending']+=layer.quantity;
+    totals[issue==='READY'?'sellable':issue==='BLOCKED'?'blocked':'pending']+=available;
     const details=receiptIssues(layer,group,price,view.rule,date,product);
-    if(details.includes('MRP_CONFLICT'))mrpConflict+=layer.quantity;
-    if(details.includes('LOW_MARGIN'))marginConflict+=layer.quantity;
-    if(details.some(key=>['COST_MISSING','MRP_MISSING','POLICY_MISSING','PRICE_MISSING'].includes(key)))incompletePricing+=layer.quantity;
+    if(details.includes('MRP_CONFLICT'))mrpConflict+=available;
+    else {
+      if(details.includes('LOW_MARGIN'))marginConflict+=available;
+      if(details.some(key=>['COST_MISSING','MRP_MISSING','POLICY_MISSING','PRICE_MISSING'].includes(key)))incompletePricing+=available;
+    }
     rows.push({...layer,previewIssue:issue,previewIssues:details.length?details:[issue],previewMargin:layer.unitCostPaise!=null?marginPercent(price,layer.unitCostPaise):null});
   }
-  return {price,totals,rows,canSave:!mrpConflict&&!marginConflict&&!incompletePricing&&!totals.unallocated,mrpConflict,marginConflict,incompletePricing};
+  return {price,totals,rows,canSave:!marginConflict&&!incompletePricing&&!totals.unallocated,mrpConflict,marginConflict,incompletePricing};
 }

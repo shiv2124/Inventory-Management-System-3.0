@@ -57,12 +57,14 @@ export default function RegisterSessions() {
     if (canBill) (firstField.current ?? countedField.current)?.focus();
   }, [session?.id, canManage, canBill]);
 
+  /* eslint-disable react-hooks/set-state-in-effect -- Return focus and consume the completed movement signal after the task unlocks. */
   useEffect(() => {
     if (movementSaved && !task.locked) {
       countedField.current?.focus();
       setMovementSaved(false);
     }
   }, [movementSaved, task.locked]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   function recordMovement() {
     return task.run('cashMovement', { direction, amountPaise: paise(amount), reason }, () => {

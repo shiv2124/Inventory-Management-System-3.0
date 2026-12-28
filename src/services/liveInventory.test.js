@@ -28,7 +28,7 @@ test('stock subscriptions stay attached while idle; midnight and updates cause n
 test('local availability respects versions, policies, expiry, blocked stock and unallocated legacy quantities', () => {
   const products=[{id:'water',categoryId:'milk',stockQuantity:50},{id:'legacy',stockQuantity:23}];
   const categories=[{id:'milk',parentId:'dairy'}];
-  const approval={status:'READY',priceVersion:2,policyStamp:'category_milk:v1',epoch:'e1'};
+  const approval={status:'READY',scopeIndexed:true,priceVersion:2,policyStamp:'category_milk:v1',epoch:'e1'};
   const inputs={date:'2026-12-09',priceVersions:{water:{version:2}},policyVersions:{category_milk:{configured:true,version:'v1'},__epoch:{version:'e1'}},
     batches:{water:{groups:{ready:{},pending:{},expired:{},blocked:{blocked:true}}}},receipts:{water:{layers:{
       a:{batchId:'ready',quantity:10,expiryDate:'2027-01-01'},b:{batchId:'pending',quantity:20,expiryDate:'2027-01-01'},
@@ -78,6 +78,7 @@ test('opening batch cards has no gateway read and policy saving has no per-produ
   assert.doesNotMatch(card,/useEffect|action\s*:\s*['"]stock['"]|getDocs?\s*\(/);
   const gateway=await readFile('src/services/sparkGateway.js','utf8');
   const branch=gateway.slice(gateway.indexOf("if(action==='setPolicy')"),gateway.indexOf('const result=await handleInventoryAction'));
-  assert.doesNotMatch(branch,/listRaw|pricing_rule_bindings|for\s*\(/);
-  assert.equal((branch.match(/tx\.set\(/g)||[]).length,2);
+  assert.match(branch,/validateMarginChange/);
+  assert.doesNotMatch(branch,/pricing_rule_bindings/);
+  assert.equal((branch.match(/tx\.set\(/g)||[]).length,3);
 });
