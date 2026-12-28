@@ -336,7 +336,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
           <Form onSubmit={handleSubmit} className="modal-entry-form -mx-6 pt-4 space-y-4 text-xs">
           {/* Notifications */}
           {error && (
-            <div role="alert" className="mt-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium shrink-0">{"\n              "}<Icon name="alert" />{" "}{error}
+            <div role="alert" className="form-validation-error feedback-error">{"\n              "}<Icon name="alert" />{" "}{error}
             </div>
           )}
 

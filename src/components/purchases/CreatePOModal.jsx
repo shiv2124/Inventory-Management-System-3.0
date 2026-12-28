@@ -264,7 +264,7 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
         {/* Content Body */}
         <div className="p-6 space-y-5 overflow-y-auto flex-1 text-xs">
           {(dateIssue || error) && (
-            <div role="alert" className="sticky top-0 z-10 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium">{"\n              "}<Icon name="alert" />{" "}{dateIssue || error}
+            <div role="alert" className="form-validation-error feedback-error">{"\n              "}<Icon name="alert" />{" "}{dateIssue || error}
             </div>
           )}
 

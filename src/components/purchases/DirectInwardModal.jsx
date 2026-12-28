@@ -225,7 +225,7 @@ export default function DirectInwardModal({ isOpen, onClose }) {
         </div>
 
         <form id={formId} noValidate onSubmit={handleSubmit} className="receipt-entry p-5 space-y-4 overflow-y-auto flex-1 min-h-0 text-xs">
-          {notice && <div role="alert" className="sticky top-0 z-10 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium"><Icon name="alert" />{" "}{notice}</div>}
+          {notice && <div role="alert" className="form-validation-error feedback-error"><Icon name="alert" />{" "}{notice}</div>}
           {success && <div role="status" className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-medium"><Icon name="check" />{" "}{success}</div>}
 
           {/* Supplier & Bill info (GRN-style compact bar) */}

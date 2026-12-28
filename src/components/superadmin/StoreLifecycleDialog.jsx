@@ -32,7 +32,9 @@ export default function StoreLifecycleDialog({ store, action, onClose, onSuccess
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ storeId: store.id, action })
       });
-      const result = await response.json();
+      let result;
+      try { result = await response.json(); }
+      catch { throw new Error('The store management server could not complete the request. Check the store status before retrying.'); }
       if (!response.ok) throw new Error(result.message || 'Store operation failed.');
       onSuccess(`${storeName} was ${deleting ? 'deleted' : action === 'activate' ? 'activated' : 'deactivated'}.`);
     } catch (failure) {

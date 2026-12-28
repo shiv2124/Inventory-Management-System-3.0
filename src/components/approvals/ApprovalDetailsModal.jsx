@@ -1,3 +1,4 @@
+import Icon from '../ui/Icon';
 import CatalogDetailsModal from '../products/CatalogDetailsModal';
 import RoleDetailsModal from '../staff/RoleDetailsModal';
 import UserDetailsModal from '../staff/UserDetailsModal';
@@ -11,7 +12,7 @@ export default function ApprovalDetailsModal({ request, currentUser, users = [],
   const status = request.status === 'PENDING' ? 'PENDING_APPROVAL' : request.status === 'REJECTED' ? 'REJECTED' : 'ACTIVE';
   const requestMeta = <>
     <RequestDetailsMeta request={request} currentUser={currentUser} users={users} roles={roles} />
-    {actionError && <p role="alert" className="mb-4 text-xs text-rose-700">{actionError}</p>}
+    {actionError && <p role="alert" className="form-validation-error feedback-error"><Icon name="alert"/>{actionError}</p>}
     {dependencyIssue && <p className="mb-4 text-xs text-amber-700">{dependencyIssue}</p>}
   </>;
   const shared = { onClose, requestMeta, footerActions: actions };

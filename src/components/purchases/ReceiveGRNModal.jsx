@@ -196,7 +196,7 @@ export default function ReceiveGRNModal({ isOpen, onClose, onRecorded, onSaved, 
         {/* Body */}
         <form id={formId} noValidate onSubmit={handleSubmit} className="receipt-entry p-5 space-y-4 overflow-y-auto flex-1 min-h-0 text-xs">
           {notice && (
-            <div id="grn-validation-error" ref={errorRef} tabIndex={-1} role="alert" className="sticky top-0 z-10 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium">{"\n              "}<Icon name="alert" />{" "}{notice}
+            <div id="grn-validation-error" ref={errorRef} tabIndex={-1} role="alert" className="form-validation-error feedback-error">{"\n              "}<Icon name="alert" />{" "}{notice}
             </div>
           )}
 

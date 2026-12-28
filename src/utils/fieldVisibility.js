@@ -10,8 +10,10 @@ export function ensureFieldVisible(field) {
   }
   const rect = field.getBoundingClientRect();
   const bounds = parent && parent !== document.body ? parent.getBoundingClientRect() : {top:0,bottom:window.innerHeight};
-  const notice = field.closest('[data-modal-layer]')?.querySelector('[data-field-error-notice]') || (!field.closest('[data-modal-layer]') && document.querySelector('body > [data-field-error-notice]')) ||
-    (parent !== document.body && parent?.querySelector('.modal-entry-content > [role="alert"], .sa-validation-notice, :scope > [role="alert"]:first-child'));
+  const layer = field.closest('[data-modal-layer]');
+  const notice = layer?.querySelector('[data-field-error-notice]') ||
+    (!layer ? document.querySelector('body > [data-field-error-notice]') : null) ||
+    (parent && parent !== document.body ? parent.querySelector('.modal-entry-content > [role="alert"], .sa-validation-notice, :scope > [role="alert"]:first-child') : null);
   const noticeRect = notice?.getBoundingClientRect();
   const topbar = parent === document.body && document.querySelector('.sa-topbar')?.getBoundingClientRect();
   const top = Math.max(bounds.top + 8, topbar?.bottom || 0, noticeRect && noticeRect.top <= bounds.top + 48 ? noticeRect.bottom + 8 : bounds.top + 8);

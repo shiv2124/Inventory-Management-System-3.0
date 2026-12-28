@@ -388,7 +388,7 @@ export default function AddRoleModal({ isOpen, onClose, roleToEdit = null, onSuc
         <Form ref={formRef} onSubmit={handleSubmit} noValidate className="modal-entry-form pt-6 space-y-5 text-xs">
 
           {error && (
-            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium">{"\n              "}<Icon name="alert" />{" "}{error}
+            <div role="alert" className="form-validation-error feedback-error">{"\n              "}<Icon name="alert" />{" "}{error}
             </div>
           )}
 

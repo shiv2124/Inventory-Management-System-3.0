@@ -51,7 +51,7 @@ export default function Form({onSubmit,children,className='',ref:forwardedRef,..
       notice.setAttribute('role', notice.classList.contains('bg-emerald-50') ? 'status' : 'alert');
       const active = document.activeElement;
       if (notice.getAttribute('role') !== 'status' && form.contains(active) && active.matches('input,textarea,select,[role=combobox],[aria-haspopup=listbox]')) {
-        ensureFieldVisible(active);
+        window.requestAnimationFrame(() => ensureFieldVisible(active));
       } else if (notice.getAttribute('role') === 'status') {
         scrollBody()?.scrollTo({ top: 0, behavior: 'instant' });
       }

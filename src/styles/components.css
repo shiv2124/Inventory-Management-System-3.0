@@ -166,9 +166,9 @@
 
 /* Shared feedback banners used by forms and page notifications. */
 :root {
-  --feedback-error-bg: #fff1f2;
-  --feedback-error-border: #fecdd3;
-  --feedback-error-text: #be123c;
+  --feedback-error-bg: #351f2a;
+  --feedback-error-border: #80505b;
+  --feedback-error-text: #ff9aa4;
   --feedback-success-bg: #ecfdf5;
   --feedback-success-border: #a7f3d0;
   --feedback-success-text: #047857;
@@ -185,16 +185,18 @@
 .p-3.bg-rose-50.border,
 .p-3.bg-rose-50.border-rose-200,
 .feedback-error {
-  padding: 12px 16px;
+  padding: 14px 16px;
   border: 1px solid var(--feedback-error-border);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--feedback-error-bg);
   color: var(--feedback-error-text);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   line-height: 1.5;
 }
 .form-validation-error { margin-bottom: 16px; display: flex; align-items: center; gap: 8px; }
+.form-validation-error > svg, .feedback-error > svg, .login-feedback-message > svg { flex: 0 0 16px; width: 16px; height: 16px; }
+.feedback-error { overflow-wrap: anywhere; }
 .form-success,
 .p-3.bg-emerald-50.border,
 .p-3.bg-emerald-50.border-emerald-200 {
@@ -210,8 +212,7 @@
 .p-3.bg-rose-50 > svg, .p-3.bg-emerald-50 > svg,
 .form-validation-error > svg { display: inline-block; vertical-align: -0.15em; flex-shrink: 0; }
 .stock-inline-warning[role="alert"],
-.delete-dialog-error,
-.feedback-error {
+.delete-dialog-error {
   background: var(--feedback-error-bg);
   border: 1px solid var(--feedback-error-border);
   border-radius: 12px;

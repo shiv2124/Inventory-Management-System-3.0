@@ -193,7 +193,7 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole, onSaved}
         <Form onSubmit={handleSubmit} noValidate className="modal-entry-form pt-6 space-y-4 text-xs font-medium">
 
           {error && (
-            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium leading-relaxed">{"\n              "}<Icon name="alert" />{" "}{error}
+            <div role="alert" className="form-validation-error feedback-error">{"\n              "}<Icon name="alert" />{" "}{error}
             </div>
           )}
 

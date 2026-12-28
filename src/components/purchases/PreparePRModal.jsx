@@ -116,7 +116,7 @@ export default function PreparePRModal({ prId, onClose }) {
     <section ref={modalRef} role="dialog" aria-modal="true" aria-label={`Prepare purchase orders for ${pr.prNumber}`} className="bg-white rounded-2xl pr-prepare-dialog w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
       <header className="px-6 py-4 border-b border-slate-100 flex justify-between items-start gap-3"><div><h3 className="font-bold">Prepare Purchase Orders — {pr.prNumber}</h3><p className="text-xs text-slate-500 mt-1">Choose suppliers and costs. PO quantities use the manager’s approval.</p></div><ModalCloseButton disabled={busy} onClick={onClose} /></header>
       <div className="p-6 overflow-y-auto min-h-0 space-y-4 text-xs">
-        {dateError && <div role="alert" className="sticky top-0 z-10 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium">
+        {dateError && <div role="alert" className="form-validation-error feedback-error">
           {suppliers.find(s => s.id === invalidSupplier)?.name} — {dateError}
         </div>}
         <p className="text-slate-500">{progress.remaining} units to prepare · {linked.length} linked POs</p>

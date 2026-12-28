@@ -347,7 +347,7 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
         {/* Content Form */}
         <Form ref={formRef} id={formId} autoComplete="off" noValidate onSubmit={handleSubmit} className="p-6 space-y-5 overflow-y-auto flex-1 min-h-0 text-xs">
           {error && (
-            <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-medium">{"\n              "}<Icon name="alert" />{" "}{error}
+            <div role="alert" className="form-validation-error feedback-error">{"\n              "}<Icon name="alert" />{" "}{error}
             </div>
           )}
           {success && (

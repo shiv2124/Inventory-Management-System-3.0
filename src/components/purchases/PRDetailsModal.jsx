@@ -8,6 +8,7 @@ import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
 import { isApprovedPR, prAllocation, reviewPRLines } from '../../utils/prAllocation';
 import ModalPortal from '../ui/ModalPortal';
 import ModalCloseButton from '../ui/ModalCloseButton';
+import Icon from '../ui/Icon';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
 import Table, { TableScroll } from '../ui/Table';
@@ -85,7 +86,7 @@ export default function PRDetailsModal({ prId, onClose, onPrepare, onViewOrders,
           </div>
           <ModalCloseButton disabled={busy} onClick={close} />
         </header>
-        {error && <div ref={errorRef} tabIndex={-1} role="alert" className="shrink-0 border-b border-rose-200 bg-rose-50 px-6 py-3 text-sm font-medium text-rose-700 outline-none">{error}</div>}
+        {error && <div ref={errorRef} tabIndex={-1} role="alert" className="form-validation-error feedback-error"><Icon name="alert"/>{error}</div>}
         <div className="p-6 overflow-y-auto min-h-0 space-y-4 text-sm">
           {pr.notes && <p className="text-slate-700"><span className="font-semibold">Note: </span>{pr.notes}</p>}
           <TableScroll><Table className={'pr-review-table' + (reviewing ? '' : ' pr-review-readonly')}>
