@@ -127,7 +127,7 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
   useEffect(() => {
     if (!notice) return undefined;
     requestAnimationFrame(() => noticeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-    const timeout = window.setTimeout(() => setNotice(''), 5000);
+    const timeout = window.setTimeout(() => setNotice(''), 2500);
     return () => window.clearTimeout(timeout);
   }, [notice]);
 
@@ -418,7 +418,6 @@ export default function SuperAdminDashboard({ currentUser, onLogout }) {
             if (!next) { setSidebarWidth(240); localStorage.setItem('ims_platform_sidebar_width', '240'); }
           }}>
             <div className="hidden sm:flex items-center gap-1.5 text-xs truncate">
-              {route !== 'overview' && <><span className="text-slate-400 font-medium">Platform</span><span className="text-slate-300">›</span></>}
               <span className="font-semibold text-slate-800">{route === 'users' ? 'User directory' : route === 'accounts' ? 'Store accounts' : route === 'onboarding' ? 'Add a store' : 'Overview'}</span>
             </div>
           </WorkspaceHeaderLeft>

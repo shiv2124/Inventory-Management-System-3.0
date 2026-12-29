@@ -9,7 +9,7 @@ import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { SIDEBAR_NAV } from '../../config/pages';
+import { ALL_PAGES } from '../../config/pages';
 import { useShop } from '../../hooks/useShop';
 
 export default function Topbar({ onQuickAction, isSidebarCompact = false, onToggleSidebar }) {
@@ -25,21 +25,7 @@ export default function Topbar({ onQuickAction, isSidebarCompact = false, onTogg
   const menuPanelRef = useRef(null);
   const location = useLocation();
   const nestedBreadcrumb=pricingBreadcrumb(location.pathname,location.search,products);
-  // Resolve current Breadcrumb from SIDEBAR_NAV
-  const breadcrumb = (() => {
-    for (const item of SIDEBAR_NAV) {
-      if (!item.children && item.path === location.pathname) {
-        return { parent: null, current: item.label };
-      }
-      if (item.children) {
-        const match = item.children.find(c => c.path === location.pathname);
-        if (match) {
-          return { parent: item.label, current: match.label };
-        }
-      }
-    }
-    return { parent: null, current: 'Home' };
-  })();
+  const pageLabel = ALL_PAGES.find(page => page.path === location.pathname)?.label || 'Home';
 
   // Look up current user's actual role name (e.g. Senior Manager, Senior Cashier)
   const userRoleName = isAdmin 
@@ -95,15 +81,7 @@ export default function Topbar({ onQuickAction, isSidebarCompact = false, onTogg
         {nestedBreadcrumb?<nav aria-label="Product pricing breadcrumb" className="flex items-center gap-1.5 text-[11px] sm:text-xs overflow-x-auto whitespace-nowrap">
           {nestedBreadcrumb.map((item,index)=><span key={index} className="inline-flex items-center gap-1.5 shrink-0">{index>0&&<span aria-hidden="true" className="text-slate-300">›</span>}{item.to?<Link className="text-slate-500 font-medium hover:text-blue-600 focus-visible:outline-blue-500" to={item.to}>{item.label}</Link>:<span aria-current={index===nestedBreadcrumb.length-1?'page':undefined} className={index===nestedBreadcrumb.length-1?'font-semibold text-slate-800 max-w-56 truncate':'font-medium text-slate-400'} title={item.label}>{item.label}</span>}</span>)}
         </nav>:<div className="hidden sm:flex items-center gap-1.5 text-xs truncate">
-          {breadcrumb.parent ? (
-            <>
-              <span className="text-slate-400 font-medium">{breadcrumb.parent}</span>
-              <span className="text-slate-300">›</span>
-              <span className="font-semibold text-slate-800">{breadcrumb.current}</span>
-            </>
-          ) : (
-            <span className="font-semibold text-slate-800">{breadcrumb.current}</span>
-          )}
+          <span aria-current="page" className="font-semibold text-slate-800">{pageLabel}</span>
         </div>}
       </WorkspaceHeaderLeft>
 

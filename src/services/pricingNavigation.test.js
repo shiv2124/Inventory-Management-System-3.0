@@ -14,11 +14,11 @@ test('pricing is a guarded Products subpage rather than another sidebar entry',(
 });
 test('nested breadcrumb links return to Products and the pricing list, without affecting other pages',()=>{
  const crumbs=pricingBreadcrumb(PRICING_PATH,'?product=tea',[{id:'tea',name:'Tata Tea'}]);
- assert.deepEqual(crumbs.map(c=>c.label),['Items','Products','Manage Pricing','Tata Tea']);
- assert.equal(crumbs[1].to,'/items/products');assert.equal(crumbs[2].to,PRICING_PATH);
+ assert.deepEqual(crumbs.map(c=>c.label),['Products','Manage Pricing','Tata Tea']);
+ assert.equal(crumbs[0].to,'/items/products');assert.equal(crumbs[1].to,PRICING_PATH);
  assert.equal(pricingBreadcrumb('/inventory/stock','?product=tea'),null);
  assert.equal(pricingBreadcrumb('/items/products',''),null);
- assert.deepEqual(pricingBreadcrumb(PRICING_PATH,'').map(c=>c.label),['Items','Products','Manage Pricing']);
+ assert.deepEqual(pricingBreadcrumb(PRICING_PATH,'').map(c=>c.label),['Products','Manage Pricing']);
 });
 test('stock-to-pricing links preserve the affected receipt and availability context',()=>{
  const url=new URL(pricingUrl('tea',{batch:'batch-1',receipt:'receipt-1',availability:'pending'}),'https://local.invalid');

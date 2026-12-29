@@ -137,7 +137,7 @@ export default function PODetailsModal({
                       <th className="py-3 font-medium">Product / SKU</th>
                       <th className="py-3 px-3 font-medium text-right">Ordered</th>
                       <th className="py-3 px-3 font-medium text-right">Received</th>
-                      <th className="py-3 px-3 font-medium text-right">Unit cost</th>
+                      <th className="py-3 px-3 font-medium text-right">Purchase cost</th>
                       <th className="py-3 font-medium text-right">Line total</th>
                     </tr>
                   </thead>

@@ -17,6 +17,7 @@ import ModalCloseButton from '../ui/ModalCloseButton';
 import CustomSelect from '../common/CustomSelect';
 import { DatePicker } from '../ui/DatePicker';
 import Icon from '../ui/Icon';
+import { acceptsStockQuantity } from '../../utils/numericInput';
 
 const actions = [
   {value:'MARK_DAMAGED',label:'Mark units as damaged'},
@@ -80,13 +81,13 @@ function AdjustStockForm({onClose,product=null,initialAction='',initialLayer='',
   }
   const canNew=['stock_adjust','products_view_cost','mrp_view','mrp_record'].every(can);
   function changeAction(v){setAction(v);setQuantities({});setNewBatch(false);setError('');}
-  function setRow(id,v){setQuantities(prev=>({...prev,[id]:v}));setError('');}
+  function setRow(id,v){if(!acceptsStockQuantity(v))return;setQuantities(prev=>({...prev,[id]:v}));setError('');}
   async function submit(e){
     e.preventDefault();if(busy)return;setError('');
     let invalidField=null;
     try{
       if(!target){invalidField=first.current;throw new Error('Select a product.');}
-      if(!can('mrp_view'))throw new Error('MRP viewing permission is required to adjust receipt batches.');
+      if(!can('mrp_view'))throw new Error('Printed Price viewing permission is required to adjust receipt batches.');
       if(!reason.trim()){invalidField=form.current?.querySelector('[data-adjust-field="Reason"]');throw new Error('Enter a reason for this adjustment.');}
       if(newBatch){
         if(!canNew||!(Number(quantity)>0)){invalidField=form.current?.querySelector('[data-adjust-field="Quantity"]');throw new Error('Enter new batch details and quantity.');}
@@ -110,7 +111,9 @@ function AdjustStockForm({onClose,product=null,initialAction='',initialLayer='',
       finishAction({message:'Stock adjustment recorded.',onClose,onSaved,item:target});
     }catch(e){setError(e.message||'Could not save adjustment.');if(invalidField)window.requestAnimationFrame(()=>focusInvalidField(invalidField));}finally{setBusy(false);}
   }
-  const field=(label,value,set,type='text')=>type==='date'
+    const field=(label,value,set,type='text')=>label==='Quantity'
+      ? <label className="block font-semibold">{label}<Required/><input required data-adjust-field={label} className="form-input w-full mt-1" type="text" inputMode="decimal" value={value} onChange={e=>{if(acceptsStockQuantity(e.target.value))set(e.target.value);}} disabled={busy}/></label>
+      : type==='date'
     ? <div className="block font-semibold">{label}<Required/><DatePicker native keyboardNavigation className="w-full mt-1" ariaLabel={label} value={value} onChange={e=>set(e.target.value)} disabled={busy}/></div>
     : <label className="block font-semibold">{label}<Required/><input required data-adjust-field={label} className="form-input w-full mt-1" type={type} step={type==='number'?(label==='Quantity'?'0.001':'0.01'):undefined} maxLength={label==='Reason'?250:undefined} value={value} onChange={e=>set(e.target.value)} disabled={busy}/></label>;
   return <ModalPortal onClose={onClose}><div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
@@ -119,7 +122,7 @@ function AdjustStockForm({onClose,product=null,initialAction='',initialLayer='',
       <Form ref={form} onSubmit={submit} className="flex flex-col min-h-0 flex-1 text-xs">
         <div className="overflow-y-auto p-6 space-y-4">
           {error&&<p role="alert" className="stock-inline-warning">{error}</p>}
-          {!can('mrp_view')&&<p role="alert" className="stock-inline-warning">MRP viewing permission is required to adjust receipt batches.</p>}
+          {!can('mrp_view')&&<p role="alert" className="stock-inline-warning">Printed Price viewing permission is required to adjust receipt batches.</p>}
           <div><label className="block font-semibold mb-1">Product<Required/></label><CustomSelect ref={first} searchable menuPlacement="floating" value={productId} disabled={busy||Boolean(product)}
             placeholder="Select product" ariaLabel="Product" options={products.filter(p=>p.status==='ACTIVE'||p.id===productId).map(p=>({value:p.id,label:p.name+' · '+(p.sku||'')}))}
             onChange={v=>{setProduct(v);setQuantities({});setNewBatch(false);setError('');}} onSelectAndNext={()=>actionRef.current?.focus()}/></div>
@@ -128,7 +131,7 @@ function AdjustStockForm({onClose,product=null,initialAction='',initialLayer='',
           {action==='FOUND'&&canNew&&<label className="flex gap-2 items-center"><input data-adjust-next type="checkbox" checked={newBatch} onChange={e=>{setNewBatch(e.target.checked);setQuantities({});}}/> Found stock belongs to a new batch</label>}
           {newBatch?<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {field('Purchase cost',cost,setCost,'number')}
-            {field('Printed MRP',mrp,setMrp,'number')}{field('Expiry date',expiry,v=>{setExpiry(v);setExpiredAcknowledged(false);},'date')}
+            {field('Printed Price',mrp,setMrp,'number')}{field('Expiry date',expiry,v=>{setExpiry(v);setExpiredAcknowledged(false);},'date')}
             {field('Quantity',quantity,setQuantity,'number')}
             {expiry&&expiry<today&&<label className="stock-inline-warning sm:col-span-2"><input data-expired-confirm type="checkbox" checked={expiredAcknowledged} onChange={e=>setExpiredAcknowledged(e.target.checked)}/> This batch has expired. Confirm to record it as blocked stock.</label>}
           </div>:target&&<div>
@@ -136,12 +139,12 @@ function AdjustStockForm({onClose,product=null,initialAction='',initialLayer='',
             <p className="text-slate-500 mb-2">Enter quantities for up to 4 batches per adjustment.</p>
             {!stockInputs?<p>Loading batch details…</p>:!available.length?<p className="text-slate-500">No eligible stock in this product for this adjustment.</p>:
             <div className="overflow-x-auto"><table className="w-full text-left"><thead className="text-xs text-slate-500"><tr>
-              {['Batch','Supplier',...(can('products_view_cost')?['Cost']:[]),...(can('mrp_view')?['MRP']:[]),'Expiry','Physical','Damaged','Adjust qty'].map(s=><th key={s} className="p-2 whitespace-nowrap">{s}{s==='Adjust qty'&&<Required/>}</th>)}
+              {['Batch','Supplier',...(can('products_view_cost')?['Purchase cost']:[]),...(can('mrp_view')?['Printed Price']:[]),'Expiry','Physical','Damaged','Adjust qty'].map(s=><th key={s} className="p-2 whitespace-nowrap">{s}{s==='Adjust qty'&&<Required/>}</th>)}
             </tr></thead><tbody>{available.map(l=><tr key={l.id} className="border-t border-slate-200">
               <td className="p-2 break-all">{l.group.batchNumber||l.batchId}</td><td className="p-2">{l.supplierName||'—'}</td>
               {can('products_view_cost')&&<td className="p-2">{money(l.unitCostPaise)}</td>}{can('mrp_view')&&<td className="p-2">{money(l.group.mrpPaise)}</td>}
               <td className="p-2 whitespace-nowrap">{l.group.expiryDate||'—'}</td><td className="p-2">{l.quantity}</td><td className="p-2">{damagedUnits(l)}</td>
-              <td className="p-2"><input data-adjust-next data-adjust-quantity={l.id} aria-label={'Adjust quantity for '+(l.group.batchNumber||l.batchId)} type="number" min="0" step="0.001" className="form-input w-24" value={quantities[l.id]||''} onChange={e=>setRow(l.id,e.target.value)} disabled={busy}/></td>
+              <td className="p-2"><input data-adjust-next data-adjust-quantity={l.id} aria-label={'Adjust quantity for '+(l.group.batchNumber||l.batchId)} type="text" inputMode="decimal" className="form-input w-24" value={quantities[l.id]||''} onChange={e=>setRow(l.id,e.target.value)} disabled={busy}/></td>
             </tr>)}</tbody></table></div>}
             {rows.length>0&&<p className="text-slate-500 mt-2">Selected {rows.length} batch(es) · {rows.reduce((s,r)=>s+Number(r.quantity),0)} units</p>}
           </div>}

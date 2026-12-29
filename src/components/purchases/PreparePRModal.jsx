@@ -121,7 +121,7 @@ export default function PreparePRModal({ prId, onClose }) {
         </div>}
         <p className="text-slate-500">{progress.remaining} units to prepare · {linked.length} linked POs</p>
         <div className="pr-prepare-table-wrap"><Table className="pr-prepare-table">
-          <thead><tr><th>Product</th><th>PO quantity</th><th>Supplier</th><th>Purchase cost (₹)</th></tr></thead>
+          <thead><tr><th>Product</th><th>PO quantity <span className="text-rose-500">*</span></th><th>Supplier</th><th className="whitespace-nowrap">Purchase cost (₹) <span className="text-rose-500">*</span></th></tr></thead>
           <tbody>{progress.lines.filter(line => line.approved > 0).map(line => {
             const product = products.find(p => p.id === line.productId);
             const unit = product?.unit || 'units';
@@ -129,7 +129,7 @@ export default function PreparePRModal({ prId, onClose }) {
               <td><strong>{line.productName}</strong></td>
               <td className="font-semibold">{line.remaining === line.approved ? <>{line.approved}<span className="font-normal text-xs text-slate-400 ml-1">{unit}</span></> : '—'}</td>
               <td>{line.remaining <= 0 ? <Badge>Assigned to PO</Badge> : line.allocated > 0 ? <span className="text-amber-700">Partly assigned. Manage linked POs first.</span> : choices(line).length ? <Select ref={node => { if (line.productId === firstEditableProductId) firstSupplierRef.current = node; supplierRefs.current[line.productId] = node; }} onSelectAndNext={() => costRefs.current[line.productId]?.focus()} aria-label={`${line.productName}: supplier`} disabled={busy} value={assignments[line.productId]?.supplierId || ''} onChange={event => change(line.productId, { supplierId: event.target.value })} className="w-full"><option value="">Choose supplier</option>{choices(line).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</Select> : <span className="text-amber-700">No active supplier for this product.</span>}</td>
-              <td>{line.remaining === line.approved && <NumberInput ref={node => { costRefs.current[line.productId] = node; }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); focusNextCost(line.productId); } }} aria-label={`${line.productName}: unit cost`} min="0.01" step="0.01" disabled={busy} value={assignments[line.productId]?.unitCost ?? (can('products_view_cost') ? purchaseUnitCost(product, line.estimatedCost) : purchaseUnitCost(null,line.estimatedCost))} onChange={event => change(line.productId, { unitCost: event.target.value })} className="w-28 max-w-full" />}</td>
+              <td>{line.remaining === line.approved && <NumberInput required ref={node => { costRefs.current[line.productId] = node; }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); focusNextCost(line.productId); } }} aria-label={`${line.productName}: purchase cost`} min="0.01" step="0.01" disabled={busy} value={assignments[line.productId]?.unitCost ?? (can('products_view_cost') ? purchaseUnitCost(product, line.estimatedCost) : purchaseUnitCost(null,line.estimatedCost))} onChange={event => change(line.productId, { unitCost: event.target.value })} className="w-36 max-w-full" />}</td>
 
             </tr>;
           })}</tbody>

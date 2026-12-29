@@ -23,6 +23,7 @@ import { publishAction } from '../../hooks/actionFeedback';
 import Icon from '../ui/Icon';
 import FieldErrorNotice from '../ui/FieldErrorNotice';
 import {focusInvalidField} from '../../utils/fieldVisibility';
+import { useSuccessTimeout } from '../../hooks/useSuccessTimeout';
 
 export function MarginPolicyEditor({ scope, label='Minimum gross margin', inherited='', variant='section', onNotice, onError }) {
   const { can }=useAuth(),{policies,perform}=usePricing();
@@ -38,7 +39,7 @@ export function MarginPolicyEditor({ scope, label='Minimum gross margin', inheri
   const button=useRef(null);
   const marginInput=useRef(null);
   const dialogRef=useRef(null),confirmRef=useRef(null);
-  useEffect(()=>{if(!message||failure)return undefined;const timer=window.setTimeout(()=>setMessage(''),4500);return()=>window.clearTimeout(timer);},[message,failure]);
+  useEffect(()=>{if(!message||failure)return undefined;const timer=window.setTimeout(()=>setMessage(''),2500);return()=>window.clearTimeout(timer);},[message,failure]);
   useModalFocusTrap(Boolean(impactPreview),()=>{if(!busy)setImpactPreview(null);},dialogRef,confirmRef);
   if (!can('margin_manage') && !can('margin_view')) return null;
   function policyName(source){
@@ -103,7 +104,7 @@ export function MarginPolicyEditor({ scope, label='Minimum gross margin', inheri
         }catch{reviewFailed=true;}
       }
       const unpriced=impactPreview.rows.filter(row=>row.quantity>0&&row.priceMissing).length;
-      const notice=reviewFailed?`${result.message} Some batches still need review in Manage Pricing.`:unpriced?`${result.message} ${unpriced} affected product${unpriced===1?'':'s'} still need a selling price before stock can be reviewed for sale.`:result.message;
+      const notice=reviewFailed?`${result.message} Some batches still need review in Manage Pricing.`:unpriced?`${result.message} ${unpriced} affected product${unpriced===1?'':'s'} still need a unit price before stock can be reviewed for sale.`:result.message;
       if(onNotice)onNotice(notice);else publishAction(notice);
       setImpactPreview(null);
     }catch(error){setDialogError(userErrorMessage(error, 'Could not save the margin policy.'));}
@@ -132,7 +133,7 @@ export function MarginPolicyEditor({ scope, label='Minimum gross margin', inheri
         </header>
         {(dialogError||impactPreview.blocked)&&<div className="modal-feedback-slot"><p role="alert" className="feedback-error"><Icon name="alert"/> {dialogError||'This change would leave affected stock below the new minimum, required pricing permissions are missing, or margin data cannot be checked. The policy was not saved.'}</p></div>}
         <div className="p-5 overflow-auto text-xs">
-          <p className="text-slate-600 mb-3">{scope.startsWith('product_')?'This product will use the policy shown under “After change”.':'Only products affected by this policy in the margin hierarchy are included. More specific overrides are excluded.'} A missing selling price does not prevent saving a margin policy; affected stock stays pending until a valid price is entered.</p>
+          <p className="text-slate-600 mb-3">{scope.startsWith('product_')?'This product will use the policy shown under “After change”.':'Only products affected by this policy in the margin hierarchy are included. More specific overrides are excluded.'} A missing unit price does not prevent saving a margin policy; affected stock stays pending until a valid price is entered.</p>
           {impactPreview.rows.length ? <div className="overflow-x-auto">
             <table className="w-full text-left">
               <thead><tr className="bg-slate-50 text-slate-500"><th className="p-3">Product</th><th className="p-3">Current policy</th><th className="p-3">After change</th><th className="p-3">Current lowest margin</th><th className="p-3">Remaining stock</th><th className="p-3">Result</th></tr></thead>
@@ -142,7 +143,7 @@ export function MarginPolicyEditor({ scope, label='Minimum gross margin', inheri
                 <td className="p-3"><span className="inline-flex rounded-lg bg-blue-50 px-2.5 py-1 font-semibold text-blue-800">{row.nextPolicy}</span></td>
                 <td className="p-3">{row.margin==null?'Unavailable':`${row.margin.toFixed(2)}%`}</td>
                 <td className="p-3">{row.quantity} {row.unit}</td>
-                <td className={`p-3 font-semibold ${row.below||row.unknown||row.noPolicy?'text-rose-700':row.priceMissing&&row.quantity?'text-amber-700':'text-emerald-700'}`}>{row.noPolicy?'No effective minimum':row.below?'Below new minimum':row.unknown&&row.quantity?'Cost unavailable':row.priceMissing&&row.quantity?'Selling price not set':row.quantity?'Meets policy':'No remaining stock to check'}</td>
+                <td className={`p-3 font-semibold ${row.below||row.unknown||row.noPolicy?'text-rose-700':row.priceMissing&&row.quantity?'text-amber-700':'text-emerald-700'}`}>{row.noPolicy?'No effective minimum':row.below?'Below new minimum':row.unknown&&row.quantity?'Cost unavailable':row.priceMissing&&row.quantity?'Unit price not set':row.quantity?'Meets policy':'No remaining stock to check'}</td>
               </tr>)}</tbody>
             </table>
           </div> : <p className="rounded-lg bg-emerald-50 p-3 text-emerald-800">No active products currently use this policy.</p>}
@@ -173,6 +174,7 @@ export function ProductPricingPanel({product,categories=[],compact=false,renderR
   const {can}=useAuth(),{prices,policies,perform,stockInputs}=usePricing();
   const views=usePricingViews(),view=views.find(row=>row.product.id===product.id)?.view,current=prices[product.id];
   const [value,setValue]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[failure,setFailure]=useState(false),[confirmation,setConfirmation]=useState(null),[saveError,setSaveError]=useState('');
+  useSuccessTimeout(!failure && message, () => setMessage(''));
   const input=useRef(null),button=useRef(null),inFlight=useRef(false);
   const rule=minimumMargin(product,categories,policies),canChange=can('pricing_approve')&&product.status==='ACTIVE';
   const impact=confirmation?previewPrice(view,product,confirmation.candidate,stockInputs?.date,policies.store?.minimum??null):null;
@@ -196,16 +198,16 @@ export function ProductPricingPanel({product,categories=[],compact=false,renderR
   }
   return <>
     <dl className="pricing-review-summary">
-      {can('selling_price_view')&&<div><dt>Active selling price</dt><dd>{current?.pricePaise?'₹'+(current.pricePaise/100).toFixed(2):'Not priced'}</dd></div>}
+      {can('selling_price_view')&&<div><dt>Active unit price</dt><dd>{current?.pricePaise?'₹'+(current.pricePaise/100).toFixed(2):'Not priced'}</dd></div>}
       {(can('margin_view')||can('margin_manage'))&&<div><dt>Minimum margin</dt><dd>{rule.minimum==null?'Not configured':rule.minimum+'%'} <small>{rule.source==='store'?'Store rule':rule.source.startsWith('product_')?'Product override':'Category rule'}</small></dd></div>}
       <div><dt>Pricing pending</dt><dd>{view?.summary.pending||0} {product.unit||'pcs'}</dd></div>
       {view&&stockAttention(product,view).length>0&&<div className="pricing-review-issues"><StockIssueBadges product={product} issues={stockAttention(product,view)}/></div>}
     </dl>
-    {(can('selling_price_view')||canChange)&&<section className={compact?'pricing-review-editor':'pricing-review-editor mt-4'} aria-label="Selling price"><h3>Selling price</h3>{canChange?<><p className="stock-help">Enter the new price. Save selling price shows its stock and margin impact before confirmation.</p><div className="price-entry"><CompactNumberField className="pricing-price-field" ref={input} label="New selling price (₹)" min="0" max="1000000" value={value} onChange={event=>{setValue(event.target.value);setMessage('');}} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();button.current?.focus();}}} disabled={busy} aria-label="New selling price"/><Button size="small" ref={button} disabled={busy||!view} onClick={requestSave}>Save selling price</Button></div></>:<p className="stock-help">Changing the selling price requires its existing permission.</p>}
+    {(can('selling_price_view')||canChange)&&<section className={compact?'pricing-review-editor':'pricing-review-editor mt-4'} aria-label="Unit price"><h3>Unit price</h3>{canChange?<><p className="stock-help">Enter the new price. Save unit price shows its stock and margin impact before confirmation.</p><div className="price-entry"><CompactNumberField className="pricing-price-field" ref={input} label="New unit price (₹)" min="0" max="1000000" value={value} onChange={event=>{setValue(event.target.value);setMessage('');}} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();button.current?.focus();}}} disabled={busy} aria-label="New unit price"/><Button size="small" ref={button} disabled={busy||!view} onClick={requestSave}>Save unit price</Button></div></>:<p className="stock-help">Changing the unit price requires its existing permission.</p>}
       {failure&&<FieldErrorNotice anchorRef={input} message={message}/>} {!failure&&message&&<p role="status" className="pricing-save-success">{message}</p>}
     </section>}
     {renderReceipts?.(null)}
-    {can('selling_price_view')&&<section className="pricing-history-section" aria-label="Price history"><h3>Price history</h3>{current?.history?.length>0?<TableScroll><Table><thead><tr><th>Previous selling price</th><th>Date</th></tr></thead><tbody>{current.history.slice().reverse().map((entry,index)=><tr key={index}><td className="font-semibold">₹{(entry.pricePaise/100).toFixed(2)}</td><td>{entry.approvedAt?.slice(0,16).replace('T',' ')||'Not recorded'}</td></tr>)}</tbody></Table></TableScroll>:<p className="stock-help">No previous price changes.</p>}</section>}
+    {can('selling_price_view')&&<section className="pricing-history-section" aria-label="Price history"><h3>Price history</h3>{current?.history?.length>0?<TableScroll><Table><thead><tr><th>Previous unit price</th><th>Date</th></tr></thead><tbody>{current.history.slice().reverse().map((entry,index)=><tr key={index}><td className="font-semibold">₹{(entry.pricePaise/100).toFixed(2)}</td><td>{entry.approvedAt?.slice(0,16).replace('T',' ')||'Not recorded'}</td></tr>)}</tbody></Table></TableScroll>:<p className="stock-help">No previous price changes.</p>}</section>}
     {(can('margin_view')||can('margin_manage'))&&<MarginPolicyEditor key={`product_${product.id}`} variant="panel" scope={`product_${product.id}`} label="Margin policy" inherited={rule.minimum==null?'No minimum is configured':`${rule.minimum}% · ${rule.source==='store'?'Store rule':rule.source.startsWith('product_')?'Product override':'Category rule'}`} onNotice={onNotice}/>}
     {confirmation&&impact&&<PriceChangeDialog product={product} view={view} impact={impact} currentPrice={current?.pricePaise} busy={busy} priceChanged={priceChanged} error={saveError} onClose={closeConfirmation} onConfirm={savePrice}/>}
   </>;
@@ -216,7 +218,7 @@ export function ProductPricingSummary({product,categories=[]}) {
   const rule=minimumMargin(product,categories,policies),price=prices[product.id]?.pricePaise;
   if(!can('selling_price_view')&&!can('margin_view')&&!can('margin_manage')&&!canViewPricing(can))return null;
   return <section className="border-t border-slate-200 mt-4 pt-4 text-xs"><h3 className="panel-title mb-2">Pricing</h3><DetailsList rows={[
-    can('selling_price_view')&&['Active selling price',price?'₹'+(price/100).toFixed(2):'Not priced'],
+    can('selling_price_view')&&['Active unit price',price?'₹'+(price/100).toFixed(2):'Not priced'],
     (can('margin_view')||can('margin_manage'))&&['Effective minimum margin',rule.minimum==null?'Not configured':rule.minimum+'% — '+(rule.source==='store'?'Store fallback':rule.source.startsWith('product_')?'Product override':categories.find(c=>'category_'+c.id===rule.source)?.name||'Category')],
     canViewPricing(can)&&['Pricing actions',<Link className="button-secondary button-small" to={pricingUrl(product.id)}>{can('pricing_approve')||can('margin_manage')?'Manage pricing':'View pricing'}</Link>],
   ]}/></section>;

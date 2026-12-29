@@ -22,7 +22,7 @@ export function createSparkGateway(db,getUid){
     const uid=getUid();if(!uid)deny('Please sign in again.');
     // Spark checkout must remain an atomic, Rules-validated transaction.
     const checkoutCapacityError=()=>Object.assign(new Error(
-      'This bill exceeds the current secure Spark checkout capacity. Your bill is unchanged; hold it for later.'
+      'A sale can contain at most 8 different products. Remove a product before completing the sale.'
     ),{code:'failed-precondition'});
     if(kind==='sales'&&data.action==='checkout'&&data.lines?.length>DIRECT_RULES_LINE_BUDGET)throw checkoutCapacityError();
     if(data.action==='dispatchStatus')return {record:{status:'UNAVAILABLE'}};

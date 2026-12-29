@@ -102,7 +102,7 @@ export default function SaleDetails({ sale, onClose }) {
                   <td><strong>{line.productName}</strong></td>
                   <td>{Number(line.quantityMilli) > 0 ? money(Math.round((Number(line.totalPaise) - Number(line.taxPaise || 0)) * 1000 / Number(line.quantityMilli))) : '—'}</td>
                   <td>{Number(line.gstPercent) || 0}%</td>
-                  <td>{money(line.unitPricePaise)}{Number(line.mrpPaise) > Number(line.unitPricePaise) && <small>MRP {money(line.mrpPaise)}</small>}</td>
+                  <td>{money(line.unitPricePaise)}{Number(line.mrpPaise) > Number(line.unitPricePaise) && <small>Printed Price {money(line.mrpPaise)}</small>}</td>
                   <td>{line.quantityMilli / 1000} {line.unit}</td>
                   {hasDiscount && <td>{money(line.discountPaise)}</td>}
                   <td><strong>{money(line.totalPaise)}</strong></td>

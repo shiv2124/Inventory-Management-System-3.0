@@ -395,8 +395,11 @@ service cloud.firestore {
     }
 
     function hasProductSKU(data) {
-      return data.get('sku', null) is string && data.sku.size() > 0 && data.sku.size() <= 40
-        && data.sku.matches('.*\\S.*');
+      return data.get('sku', null) is string && data.sku.matches('[A-Z0-9][A-Z0-9_-]{2,31}');
+    }
+    function validProductBarcode(data) {
+      let barcode = data.get('barcode', '');
+      return barcode is string && (barcode == '' || barcode.matches('[0-9]{8}|[0-9]{12}|[0-9]{13}|[0-9]{14}'));
     }
 
 
@@ -1245,6 +1248,7 @@ service cloud.firestore {
         && request.resource.data.get('sellingPrice', 0) == 0
         && request.resource.data.get('mrp', 0) == 0
         && hasProductSKU(request.resource.data)
+        && validProductBarcode(request.resource.data)
         && activeCategory(request.resource.data.get('categoryId', ''))
         && (request.resource.data.get('brand', 'Store Brand') == 'Store Brand'
           || activeBrand(request.resource.data.get('brandId', ''), request.resource.data.get('brand', ''), productRootCategory(request.resource.data)))
@@ -1277,6 +1281,8 @@ service cloud.firestore {
       allow update: if (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastStockOperation'])
           || request.resource.data.get('lastStockOperation',{}).get('type','') != 'SALE')
         && storeAccess(storeId)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['sku']) || hasProductSKU(request.resource.data))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['barcode']) || validProductBarcode(request.resource.data))
         && (
         // Archiving changes only status metadata; it must remain possible even
         // after a sale marker is retained on the product document.
@@ -2267,8 +2273,8 @@ service cloud.firestore {
     match /stores/{storeId}/sales/{id} {
       allow read: if storeAccess(storeId) && (can('selling_price_view') && (hasAnyPerm(['sales_view','reports_view','sales_returns']) || (can('pos_billing') && resource.data.cashierUid == request.auth.uid)));
       allow create: if storePosAccess(storeId,['pos_billing','selling_price_view']) && (validOwnId(id) && request.resource.data.id == id && request.resource.data.cashierUid == request.auth.uid
-        && request.resource.data.customer is string && request.resource.data.customer.size() > 0 && request.resource.data.customer.size() <= 100
-        && request.resource.data.customerPhone is string && request.resource.data.customerPhone.matches('^[+][1-9][0-9]{6,14}$')
+        && request.resource.data.get('customer', '') is string && request.resource.data.get('customer', '').size() <= 100
+        && request.resource.data.get('customerPhone', '') is string && (request.resource.data.get('customerPhone', '') == '' || request.resource.data.customerPhone.matches('^[+][1-9][0-9]{6,14}$'))
         && request.resource.data.productIds.size() > 0 && request.resource.data.productIds.size() <= 8
         && request.resource.data.lineByProduct.size() == request.resource.data.productIds.size()
         && request.resource.data.productIds.toSet().size() == request.resource.data.productIds.size()

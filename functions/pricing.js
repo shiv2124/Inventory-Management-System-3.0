@@ -1,5 +1,6 @@
 import { receiptProgress } from './receiptProgress.js';
 import {payloadIssue} from './fieldPolicy.js';
+import { validIdentifier } from './identifierPolicy.js';
 import { purchaseCostIssue, receiptMrpIssue } from './purchaseCost.js';
 import { may, minimumMargin, stockSummary, stockEligibility, marginPercent } from './pricingPolicy.js';
 import { reviewPRLines, reservePR, prAllocation, isApprovedPR } from './prAllocation.js';
@@ -257,7 +258,7 @@ async function spotPurchase(db, actor, data) {
   const invoiceNumber = String(data.invoiceNumber || '').trim();
   const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') &&
     Number.isFinite(Date.parse(value)) && new Date(value+'T00:00:00Z').toISOString().slice(0,10) === value;
-  if (!invoiceNumber || invoiceNumber.length > 40) fail('Enter a valid bill number.');
+  if (!validIdentifier(invoiceNumber, 'invoice')) fail('Enter a valid bill number (up to 16 letters, digits, hyphens or slashes).');
   if (!Array.isArray(data.items) || !data.items.length || data.items.length > 200) fail('Add valid products.');
   const seen = new Set();
   const lines = data.items.map(item => {
@@ -354,7 +355,7 @@ async function receive(db, actor, data) {
   // cost permission the client cannot validate MRP against the PO safely.
   if (db.redactsPurchaseCosts && !may(actor, 'products_view_cost')) fail('Receiving requires the products_view_cost permission so MRP can be checked against the purchase cost. Ask an administrator to add this permission to your receiving role.', 'permission-denied');
   const operationId = identifier(data.operationId), poId = identifier(data.poId);
-  if (!String(data.invoiceNumber || '').trim()) fail('Enter the supplier invoice number.');
+  if (!validIdentifier(String(data.invoiceNumber || '').trim(), 'invoice')) fail('Enter a valid supplier invoice number (up to 16 letters, digits, hyphens or slashes).');
   if (!Array.isArray(data.receivedItems) || !data.receivedItems.length || data.receivedItems.length > 200) fail('Enter delivered products.');
   return transactionFor(db,actor,async tx => {
     const grnRef = db.doc(`goods_receipts/${actor.uid}_${operationId}`), previous = await tx.get(grnRef);

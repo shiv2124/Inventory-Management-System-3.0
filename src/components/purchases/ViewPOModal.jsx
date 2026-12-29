@@ -378,7 +378,7 @@ export default function ViewPOModal({ isOpen, onClose, po = null }) {
                       <th className="py-2.5 px-3 border-r border-slate-300">Product Description & Brand</th>
                       <th className="py-2.5 px-3 w-32 border-r border-slate-300">Barcode / SKU</th>
                       <th className="py-2.5 px-3 w-24 text-center border-r border-slate-300">Order Qty</th>
-                      <th className="py-2.5 px-3 w-28 text-right border-r border-slate-300">Unit Cost (₹)</th>
+                      <th className="py-2.5 px-3 min-w-40 text-right whitespace-nowrap border-r border-slate-300">Purchase cost (₹)</th>
                       <th className="py-2.5 px-3 w-32 text-right">Amount (₹)</th>
                     </tr>
                   </thead>

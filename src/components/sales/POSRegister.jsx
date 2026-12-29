@@ -3,7 +3,7 @@ import Form from '../ui/Form';
 import { usePricing } from '../../context/PricingContext';
 import NumberInput from '../ui/NumberInput';
 import Select from '../ui/Select';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
@@ -19,9 +19,9 @@ import FilterSelect from '../ui/FilterSelect';
 import Pagination, { SortSelect } from '../ui/Pagination';
 import Table, { TableScroll } from '../ui/Table';
 import Button from '../ui/Button';
-import Input from '../ui/Input';
 import Card from '../ui/Card';
-import SalesNotice from './SalesNotice';
+import Icon from '../ui/Icon';
+import SuccessNotice from '../ui/SuccessNotice';
 import SaleDetails from './SaleDetails';
 import CustomerContactFields from './CustomerContactFields';
 import { customerCountry, phoneFromParts, phoneParts } from '../../utils/customerPhone';
@@ -40,10 +40,19 @@ export default function POSRegister() {
   const [phone, setPhone] = useState({ iso: 'IN', digits: '' });
   const customerPhone = phoneFromParts(customerCountry(phone.iso), phone.digits);
   const [hold, setHold] = useState(null), [holdChoice, setHoldChoice] = useState('');
-  const [holdLabel, setHoldLabel] = useState(''), [error, setError] = useState('');
+  const [error, setError] = useState('');
   const [method, setMethod] = useState('CASH'), [cashAllocation, setCashAllocation] = useState(''), [cardAllocation, setCardAllocation] = useState(''), [upiAllocation, setUpiAllocation] = useState('');
   const [tendered, setTendered] = useState('');
   const [receipt, setReceipt] = useState(null);
+  const feedbackRef = useRef(null);
+  const feedbackError = error || task.error || pricingError;
+  const tooManyProducts = cart.length > 8;
+  useEffect(() => {
+    if (!feedbackError) return;
+    const notice = feedbackRef.current;
+    notice?.focus({ preventScroll: true });
+    notice?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [feedbackError]);
   const filtered = products.filter(p => p.status === 'ACTIVE' && Number(p.sellableQuantity) > 0 && Number(p.sellingPrice) > 0 && (category === 'ALL' || p.departmentId === category || p.categoryId === category || categories.find(c => c.id === p.categoryId)?.parentId === category) && matchesDetails(search, productDetailValues(p, categories, { sellingPrice: true }), p.sellableQuantity));
   const list = usePaginatedList(filtered, { resetKey: JSON.stringify([search, category]), sortOptions: DIRECTORY_SORTS.filter(s => s.value !== 'count') });
   const total = cart.reduce((sum, line) => sum + Math.max(0, Math.round(paise(line.price) * Math.round(Number(line.quantity) * 1000) / 1000)), 0);
@@ -101,26 +110,34 @@ export default function POSRegister() {
     return false;
   }
   function lines() { return cart.map(line => ({ productId: line.productId, quantity: Number(line.quantity), expectedPricePaise: line.expectedPricePaise, unitPricePaise: paise(line.price), discountPaise: 0, overrideReason: line.overrideReason })); }
-  function reset() { setCart([]); setCustomer(''); setPhone({ iso: 'IN', digits: '' }); setHold(null); setHoldChoice(''); setHoldLabel(''); setTendered(''); setCashAllocation(''); setCardAllocation(''); setUpiAllocation(''); setError(''); }
+  function holdBill() {
+    const holdId = hold?.id || crypto.randomUUID();
+    task.run('holdCart', {
+      lines: lines(), customer, customerPhone,
+      label: hold?.label || customer || `Bill ${holdId.slice(0, 8).toUpperCase()}`,
+      holdId, holdRevision: hold?.revision || ''
+    }, reset);
+  }
+  function reset() { setCart([]); setCustomer(''); setPhone({ iso: 'IN', digits: '' }); setHold(null); setHoldChoice(''); setTendered(''); setCashAllocation(''); setCardAllocation(''); setUpiAllocation(''); setError(''); }
   function resume() {
     if (cart.length) { setError('Hold or clear the current bill before resuming another bill.'); return; }
     const saved = heldCarts.find(h => h.id === holdChoice);
     if (!saved) return;
     setCart(saved.lines.map(line => { const p = products.find(p => p.id === line.productId); return { productId: line.productId, name: p?.name || 'Unavailable product', unit: p?.unit || 'pcs', quantity: line.quantityMilli / 1000, expectedPricePaise: line.expectedPricePaise, price: line.unitPricePaise / 100, overrideReason: line.overrideReason }; }));
     setTendered('');
-    setCustomer(saved.customer || ''); setPhone(phoneParts(saved.customerPhone)); setHoldLabel(saved.label); setHold(saved); setError('');
+    setCustomer(saved.customer || ''); setPhone(phoneParts(saved.customerPhone)); setHold(saved); setError('');
   }
   return <div ref={node => list.attachTop(node)} tabIndex={-1} className="page outline-none">
+    {task.notice && task.noticeAction !== 'checkout' && !task.pending && <SuccessNotice className="mb-4">{task.notice}</SuccessNotice>}
     <PageHeader title="POS Register" subtitle="Scan products, prepare a bill and record payment. Prices include the product's configured tax." actions={<Link className="button-secondary" to="/sales/registers">{session ? 'View register session' : 'Open register session'}</Link>} />
-    <SalesNotice key={[error, pricingError, task.error, task.notice].join('|')} task={task} error={error || pricingError} />
-    {session && <Card className="p-3 text-xs text-slate-600"><strong className="text-slate-900">Register open: {session.registerName}</strong><span className="mx-2">·</span>Opening {money(session.openingPaise)}<span className="mx-2">·</span>Expected cash {money(expectedCash(session))}</Card>}
+    {session && <Card className="pos-register-summary text-slate-600"><strong className="text-slate-900">Register open: {session.registerName}</strong><span aria-hidden="true">·</span><span>Opening {money(session.openingPaise)}</span><span aria-hidden="true">·</span><span>Expected cash {money(expectedCash(session))}</span></Card>}
     {!session && <Card className="p-4 text-xs text-slate-600">Open a register session to record completed sales against this cashier and reconcile cash at closing. You can prepare or hold a bill while it is closed.</Card>}
       <Card className="pos-session-toolbar"><div className="pos-session-toolbar-left"><Select aria-label="Held bills" className="form-select" disabled={task.locked} value={holdChoice} onChange={e => setHoldChoice(e.target.value)}><option value="">Held bills ({heldCarts.length})</option>{heldCarts.map(h => <option key={h.id} value={h.id}>{h.label} · {h.customer || h.cashierName}</option>)}</Select><Button variant="secondary" disabled={!holdChoice || task.locked} onClick={resume}>Resume bill</Button>{can('pos_void') && <Button variant="danger" disabled={!holdChoice || task.locked} onClick={() => task.run('discardHold', { holdId: holdChoice }, () => { if (hold?.id === holdChoice) reset(); setHoldChoice(''); })}>Discard held bill</Button>}</div><label className="pos-recent-receipts">Recent receipts <Select aria-label="Recent receipts" className="form-select" value="" onChange={e => setReceipt(sales.find(s => s.id === e.target.value) || null)}><option value="">Choose a recent bill</option>{sales.filter(s => s.cashierUid === uid).sort((a,b) => b.createdAt.localeCompare(a.createdAt)).slice(0,20).map(s => <option key={s.id} value={s.id}>{s.number} · {money(s.totalPaise)}</option>)}</Select></label></Card>
-    <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
-      <ListPanel className="pos-products-panel"><ListToolbar className="pos-product-toolbar"><SearchInput label="Scan or search products" placeholder="Scan barcode, search name or SKU..." value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); const exact = filtered.find(p => p.barcode === search.trim() || p.sku === search.trim()); if (exact || filtered.length === 1) add(exact || filtered[0]); } }} onClear={() => setSearch('')} /><div className="toolbar-controls pos-product-filters"><FilterSelect label="POS category" value={category} onChange={setCategory} options={[{ value: 'ALL', label: 'All Categories' }, ...categories.filter(c => !c.parentId && c.status === 'ACTIVE').map(c => ({ value: c.id, label: c.name }))]} /><SortSelect list={list} /></div></ListToolbar><TableScroll><Table><thead><tr><th>Product / SKU</th><th>Stock</th><th>Price</th><th>Action</th></tr></thead><tbody>{list.items.map(p => <tr key={p.id}><td>{p.name}<br /><span className="text-slate-400">{p.sku}</span></td><td>{p.sellableQuantity || 0} {p.unit}</td><td>{money(paise(p.sellingPrice))}</td><td><Button size="small" disabled={Number(p.sellableQuantity || 0) <= 0 || task.locked} onClick={() => add(p)}>Add</Button></td></tr>)}</tbody></Table></TableScroll>{!list.total && <p className="panel-empty">No matching products.</p>}<Pagination list={list} label="products" /></ListPanel>
+    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,0.9fr)] gap-5 items-start">
+      <ListPanel className="pos-products-panel"><ListToolbar className="pos-product-toolbar"><SearchInput label="Scan or search products" placeholder="Scan barcode, search name or SKU..." value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); const exact = filtered.find(p => p.barcode === search.trim() || p.sku === search.trim()); if (exact || filtered.length === 1) add(exact || filtered[0]); } }} onClear={() => setSearch('')} /><div className="toolbar-controls pos-product-filters"><FilterSelect label="POS category" value={category} onChange={setCategory} options={[{ value: 'ALL', label: 'All Categories' }, ...categories.filter(c => !c.parentId && c.status === 'ACTIVE').map(c => ({ value: c.id, label: c.name }))]} /><SortSelect list={list} /></div></ListToolbar><TableScroll><Table><thead><tr><th>Product / SKU</th><th>Stock</th><th>Unit price</th><th>Action</th></tr></thead><tbody>{list.items.map(p => <tr key={p.id}><td>{p.name}<br /><span className="text-slate-400">{p.sku}</span></td><td>{p.sellableQuantity || 0} {p.unit}</td><td>{money(paise(p.sellingPrice))}</td><td><Button size="small" disabled={Number(p.sellableQuantity || 0) <= 0 || task.locked} onClick={() => add(p)}>Add</Button></td></tr>)}</tbody></Table></TableScroll>{!list.total && <p className="panel-empty">No matching products.</p>}<Pagination list={list} label="products" /></ListPanel>
       <Card className="p-4 space-y-4">
         <h2 className="panel-title">Current bill {hold && '· Resumed held bill'}</h2>
-        <Form onSubmit={e => { e.preventDefault(); if (!validateCartStock()) return; if (splitKeys.length && splitTotal !== total) { setError('Payment portions must equal the bill total.'); return; } setError(''); task.run('checkout', { lines: lines(), customer, customerPhone, holdId: hold?.id || '', holdRevision: hold?.revision || '', payment: { cashPaise: cash, electronicPaise: electronic, cardPaise: card, upiPaise: upi, cashTenderedPaise: cash ? (splitKeys.length ? cash : paise(tendered || cash / 100)) : 0, electronicMethod: electronic ? (card && upi ? 'MIXED' : card ? 'CARD' : 'UPI') : '' } }, result => { reset(); setReceipt(result.sale); }); }} className="space-y-4">
+        <Form validationAtEnd onChange={() => { setError(''); task.clearError(); }} onSubmit={e => { e.preventDefault(); if (tooManyProducts) { setError('A sale can contain at most 8 different products. Remove a product before completing the sale.'); return; } if (!validateCartStock()) return; if (splitKeys.length && splitTotal !== total) { setError('Payment portions must equal the bill total.'); return; } setError(''); task.run('checkout', { lines: lines(), customer, customerPhone, holdId: hold?.id || '', holdRevision: hold?.revision || '', payment: { cashPaise: cash, electronicPaise: electronic, cardPaise: card, upiPaise: upi, cashTenderedPaise: cash ? (splitKeys.length ? cash : paise(tendered || cash / 100)) : 0, electronicMethod: electronic ? (card && upi ? 'MIXED' : card ? 'CARD' : 'UPI') : '' } }, result => { reset(); setReceipt(result.sale); }); }} className="space-y-4">
           <fieldset disabled={task.locked} className="space-y-4">
             <CustomerContactFields name={customer} onName={setCustomer} iso={phone.iso} digits={phone.digits}
               onPhone={(iso, digits) => setPhone({ iso, digits })} />
@@ -136,10 +153,12 @@ export default function POSRegister() {
               const value = key === 'cash' ? cashAllocation : key === 'card' ? cardAllocation : upiAllocation;
               return total > 0 ? <label className="block text-xs" key={key}><span className="field-label">{key === 'cash' ? 'Cash portion (₹)' : key === 'card' ? 'Card portion (₹)' : 'UPI portion (₹)'}</span><NumberInput required min="0" max={total / 100} step="0.01" readOnly={key === balanceKey} value={value} onChange={e => updateAllocation(key, e.target.value)} /></label> : null;
             })}
-            <div className="page-form-actions flex-wrap gap-2"><Button type="submit" disabled={!can('selling_price_view') || !cart.length || !session || cash < 0 || electronic < 0 || (splitKeys.length && splitTotal !== total) || hasStockIssue || task.locked}>Complete sale</Button>{can('pos_void') && <Button variant="secondary" disabled={!cart.length || task.locked} onClick={reset}>Clear current bill</Button>}</div>
+            {feedbackError && <div ref={feedbackRef} tabIndex={-1} role="alert" className="feedback-error text-xs"><Icon name="alert" /> {feedbackError}{task.pending && <div className="mt-2"><Button variant="secondary" disabled={task.busy} onClick={task.retry}>Retry same operation</Button></div>}</div>}
+            {tooManyProducts && <p role="alert" className="feedback-error text-xs">A sale can contain at most 8 different products. Remove a product before completing the sale.</p>}
+            {splitKeys.length > 0 && splitTotal !== total && <p role="status" className="text-xs text-slate-500">Payment portions must equal the bill total.</p>}
+            <div className="pos-bill-actions"><Button variant="secondary" disabled={!cart.length || task.locked} onClick={holdBill}>Hold bill</Button><div className="flex flex-wrap gap-2"><Button type="submit" disabled={!can('selling_price_view') || !cart.length || !session || tooManyProducts || cash < 0 || electronic < 0 || (splitKeys.length && splitTotal !== total) || hasStockIssue || task.locked}>Complete sale</Button>{can('pos_void') && <Button variant="secondary" disabled={!cart.length || task.locked} onClick={reset}>Clear current bill</Button>}</div></div>
           </fieldset>
         </Form>
-        <div className="border-t pt-3 space-y-2"><Input aria-label="Held bill name" placeholder="Held bill name (optional)" maxLength={80} disabled={task.locked} value={holdLabel} onChange={e => setHoldLabel(e.target.value)} /><Button variant="secondary" disabled={!cart.length || task.locked} onClick={() => task.run('holdCart', { lines: lines(), customer, customerPhone, label: holdLabel, holdId: hold?.id || crypto.randomUUID(), holdRevision: hold?.revision || '' }, reset)}>Hold bill</Button></div>
       </Card>
     </div>
     {receipt && <SaleDetails key={receipt.id} sale={sales.find(s => s.id === receipt.id) || receipt} onClose={() => setReceipt(null)} />}

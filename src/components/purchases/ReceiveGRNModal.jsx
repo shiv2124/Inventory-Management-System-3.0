@@ -127,6 +127,11 @@ export default function ReceiveGRNModal({ isOpen, onClose, onRecorded, onSaved, 
   function focusNextExpiry(productId,index){
     const itemIndex=pendingItems.findIndex(line=>line.productId===productId),item=pendingItems[itemIndex];
     if(item?.expiryGroups?.[index+1]){fieldRefs.current[`${productId}-expiryGroupQuantity-${index+1}`]?.focus();return;}
+    const assigned = (item?.expiryGroups || []).reduce((sum, group) => sum + (Number(group.quantity) || 0), 0);
+    if (item && assigned < Number(item.receivedQty)) {
+      fieldRefs.current[`${productId}-addBatch`]?.focus();
+      return;
+    }
     const nextItem=pendingItems[itemIndex+1];
     if(nextItem)fieldRefs.current[`${nextItem.productId}-receivedQty`]?.focus();else submitRef.current?.focus();
   }
@@ -207,7 +212,7 @@ export default function ReceiveGRNModal({ isOpen, onClose, onRecorded, onSaved, 
               <label htmlFor="grn-invoice-number" className="block text-slate-700 font-semibold mb-1">
                 Distributor Invoice # <span className="text-rose-500">*</span>
               </label>
-              <Input maxLength={40}
+              <Input identifier="invoice"
                 type="text"
                 required
                 id="grn-invoice-number"
@@ -290,12 +295,12 @@ export default function ReceiveGRNModal({ isOpen, onClose, onRecorded, onSaved, 
                   <h4 className="text-xs font-semibold text-slate-800">Batch details</h4>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead><tr className="text-[10px] uppercase tracking-wide text-slate-500"><th className="py-1.5 pr-2 w-8 font-medium">#</th><th className="py-1.5 px-2 w-28 font-medium">Batch qty {Number(item.receivedQty)>0 && <span className="text-rose-500">*</span>}</th><th className="py-1.5 px-2 w-28 font-medium">Printed MRP (₹) {Number(item.receivedQty)>0 && <span className="text-rose-500">*</span>}</th><th className="py-1.5 px-2 font-medium">Expiry date {Number(item.receivedQty)>0 && <span className="text-rose-500">*</span>}</th><th className="w-10"><span className="sr-only">Remove</span></th></tr></thead>
+                      <thead><tr className="text-[10px] uppercase tracking-wide text-slate-500"><th className="py-1.5 pr-2 w-8 font-medium">#</th><th className="py-1.5 px-2 w-28 font-medium">Batch qty {Number(item.receivedQty)>0 && <span className="text-rose-500">*</span>}</th><th className="py-1.5 px-2 w-28 font-medium">MRP (₹) {Number(item.receivedQty)>0 && <span className="text-rose-500">*</span>}</th><th className="py-1.5 px-2 font-medium">Expiry date {Number(item.receivedQty)>0 && <span className="text-rose-500">*</span>}</th><th className="w-10"><span className="sr-only">Remove</span></th></tr></thead>
                       <tbody className="divide-y divide-slate-200/70">
                         {item.expiryGroups.map((group, index) => <tr key={index}>
                           <td className="py-1.5 pr-2 text-slate-400 tabular-nums">{index + 1}</td>
                           <td className="py-1.5 px-2"><NumberInput error={fieldError(`expiryGroupQuantity-${index}`, item.productId)} required={Number(item.receivedQty)>0} aria-label={`Batch ${index + 1} quantity for ${item.productName}`} ref={node => { fieldRefs.current[`${item.productId}-expiryGroupQuantity-${index}`] = node; }} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();fieldRefs.current[`${item.productId}-expiryGroupMrp-${index}`]?.focus();}}} min="1" disabled={batchDisabled} hideErrorMessage value={group.quantity} onChange={e => changeExpiry(item.productId, index, 'quantity', e.target.value)} className="grn-compact-input w-24" /></td>
-                          <td className="py-1.5 px-2"><NumberInput error={fieldError(`expiryGroupMrp-${index}`, item.productId)} required={Number(item.receivedQty)>0} aria-label={`Batch ${index + 1} printed MRP for ${item.productName}`} ref={node => { fieldRefs.current[`${item.productId}-expiryGroupMrp-${index}`] = node; }} min="0.01" step="0.01" max={item.unitCost > 0 ? grnMrpMaximum(item.unitCost) : undefined} disabled={batchDisabled} hideErrorMessage onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();fieldRefs.current[`${item.productId}-expiryGroupDate-${index}`]?.focus();}}} value={group.mrp ?? ''} onChange={e => changeExpiry(item.productId, index, 'mrp', e.target.value)} className="grn-compact-input w-24" />
+                          <td className="py-1.5 px-2"><NumberInput error={fieldError(`expiryGroupMrp-${index}`, item.productId)} required={Number(item.receivedQty)>0} aria-label={`Batch ${index + 1} MRP for ${item.productName}`} ref={node => { fieldRefs.current[`${item.productId}-expiryGroupMrp-${index}`] = node; }} min="0.01" step="0.01" max={item.unitCost > 0 ? grnMrpMaximum(item.unitCost) : undefined} disabled={batchDisabled} hideErrorMessage onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();fieldRefs.current[`${item.productId}-expiryGroupDate-${index}`]?.focus();}}} value={group.mrp ?? ''} onChange={e => changeExpiry(item.productId, index, 'mrp', e.target.value)} className="grn-compact-input w-24" />
                           </td>
                           <td className="py-1.5 px-2"><DatePicker ref={node=>{fieldRefs.current[`${item.productId}-expiryGroupDate-${index}`]=node;}} native required={Number(item.receivedQty)>0} keyboardNavigation onSelectNext={()=>focusNextExpiry(item.productId,index)} min={deviceToday} disabled={batchDisabled} aria-invalid={!!fieldError(`expiryGroupDate-${index}`, item.productId)} ariaLabel={`Batch ${index + 1} expiry date for ${item.productName}`} value={group.expiryDate} onChange={e => changeExpiry(item.productId, index, 'expiryDate', e.target.value)} className="grn-expiry-date" /></td>
                           <td className="py-1.5 text-right"><Button variant="danger" size="small" disabled={batchDisabled || item.expiryGroups.length===1} aria-label={`Remove batch ${index + 1} for ${item.productName}`} onClick={() => handleItemChange(item.productId, 'expiryGroups', item.expiryGroups.filter((_, i) => i !== index))}><Icon name="trash" /></Button></td>
@@ -304,8 +309,8 @@ export default function ReceiveGRNModal({ isOpen, onClose, onRecorded, onSaved, 
                     </table>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
-                    <Button variant="secondary" size="small" disabled={batchDisabled || !canAddGroup} onClick={() => addExpiryGroup(item)}><Icon name="plus" /> Add another batch</Button>
-                    <p className="text-[11px] text-slate-500">Split accepted units when printed MRP or expiry differs.</p>
+                    <Button ref={node => { fieldRefs.current[`${item.productId}-addBatch`] = node; }} variant="secondary" size="small" disabled={batchDisabled || !canAddGroup} onClick={() => addExpiryGroup(item)}><Icon name="plus" /> Add another batch</Button>
+                    <p className="text-[11px] text-slate-500">Split accepted units when MRP or expiry differs.</p>
                   </div>
                 </div>}
               </article>;

@@ -1,6 +1,6 @@
 .pr-prepare-dialog { max-width: 1040px; }
-.pr-prepare-table-wrap { width: 100%; min-width: 0; overflow-x: hidden; }
-.pr-prepare-table { table-layout: fixed; width: 100%; min-width: 0; }
+.pr-prepare-table-wrap { width: 100%; min-width: 0; overflow-x: auto; }
+.pr-prepare-table { table-layout: fixed; width: 100%; min-width: 660px; }
 .pr-prepare-table :is(th, td) { overflow-wrap: anywhere; }
 .pr-prepare-table :is(th, td):nth-child(1) { width: 32%; }
 .pr-prepare-table :is(th, td):nth-child(2) { width: 12%; }
@@ -12,4 +12,5 @@
 .pr-prepare-table :is(th, td) { padding: 12px 14px; vertical-align: middle; }
 .pr-prepare-table td:first-child { overflow-wrap: anywhere; }
 
-.pr-prepare-table td:last-child .number-input { width: 112px; max-width: 100%; }
+.pr-prepare-table td:last-child .number-input { width: 144px; max-width: 100%; }
+.pr-prepare-table th:last-child { white-space: nowrap; }

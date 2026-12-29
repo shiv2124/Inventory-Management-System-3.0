@@ -1,3 +1,4 @@
+import { useSuccessTimeout } from '../../hooks/useSuccessTimeout';
 import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { spotLineIssues } from '../../utils/grnValidation';
 import { publishAction } from '../../hooks/actionFeedback';
@@ -13,7 +14,7 @@ import ModalPortal from '../ui/ModalPortal';
 import Input from '../ui/Input';
 import { DatePicker } from '../ui/DatePicker';
 // src/components/purchases/DirectInwardModal.jsx
-import { useState, useEffect, useRef, useId } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useId } from 'react';
 import ProductMultiSelect from './ProductMultiSelect';
 import { useData } from '../../context/DataContext';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap';
@@ -24,6 +25,11 @@ export default function DirectInwardModal({ isOpen, onClose }) {
   const deviceToday = useDeviceDate();
   const modalRef = useRef(null);
   const supplierRef = useRef(null), billRef = useRef(null), remarksRef = useRef(null), searchRef = useRef(null);
+  const controls = useRef({}), pendingFocus = useRef(null), submitRef = useRef(null);
+  const controlKey = (productId, field, index = 0) => `${productId}:${field}:${index}`;
+  const bindControl = (productId, field, index = 0) => node => {
+    controls.current[controlKey(productId, field, index)] = node;
+  };
   const formId = useId(), operationId = useRef(crypto.randomUUID());
   useModalFocusTrap(isOpen, onClose, modalRef, supplierRef);
   const nextOnEnter = ref => event => {
@@ -39,9 +45,15 @@ export default function DirectInwardModal({ isOpen, onClose }) {
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState([]);
+  useLayoutEffect(() => {
+    if (!pendingFocus.current) return;
+    controls.current[pendingFocus.current]?.focus();
+    pendingFocus.current = null;
+  }, [items]);
 
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  useSuccessTimeout(success, () => setSuccess(''));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const completed=useRef(false);
 
@@ -114,11 +126,35 @@ export default function DirectInwardModal({ isOpen, onClose }) {
 
   function addExpiryGroup(item) {
     const groups = splitReceiptGroup(item.expiryGroups, item.quantity);
+    pendingFocus.current = controlKey(item.productId, 'batchQty', groups.length - 1);
     handleItemChange(item.productId, 'expiryGroups', groups);
-    requestAnimationFrame(() => {
-      const card = modalRef.current?.querySelectorAll('article')[items.indexOf(item)];
-      card?.querySelectorAll('tbody tr')[groups.length - 1]?.querySelector('input')?.focus();
-    });
+  }
+
+  function focusControl(productId, field, index = 0) {
+    controls.current[controlKey(productId, field, index)]?.focus();
+  }
+  function advanceTo(productId, field, index = 0) {
+    return event => {
+      if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+      event.preventDefault();
+      focusControl(productId, field, index);
+    };
+  }
+
+  function focusAfterExpiry(item, index) {
+    if (item.expiryGroups[index + 1]) {
+      focusControl(item.productId, 'batchQty', index + 1);
+      return;
+    }
+    const assigned = item.expiryGroups.reduce((sum, group) => sum + (Number(group.quantity) || 0), 0);
+    const addButton = controls.current[controlKey(item.productId, 'addBatch')];
+    if (assigned < Number(item.quantity) && addButton && !addButton.disabled) {
+      addButton.focus();
+      return;
+    }
+    const next = items[items.findIndex(line => line.productId === item.productId) + 1];
+    if (next) focusControl(next.productId, 'inwardQty');
+    else submitRef.current?.focus();
   }
 
   function removeExpiryGroup(productId, index) {
@@ -244,7 +280,7 @@ export default function DirectInwardModal({ isOpen, onClose }) {
             </div>
             <div>
               <label className="block text-slate-700 font-semibold mb-1">Vendor Bill / Challan # <span className="text-rose-500">*</span></label>
-              <Input maxLength={40}
+              <Input identifier="invoice"
                 ref={billRef}
                 onKeyDown={event=>nextOnEnter(remarksRef)(event)}
                 type="text"
@@ -313,6 +349,8 @@ export default function DirectInwardModal({ isOpen, onClose }) {
                         <label className="grn-quantity-field">
                           <span className="block font-semibold text-emerald-800">Inward qty <span className="text-rose-500">*</span></span>
                           <NumberInput
+                            ref={bindControl(item.productId, 'inwardQty')}
+                            onKeyDown={advanceTo(item.productId, 'cost')}
                             min="1"
                             required
                             disabled={isSubmitting}
@@ -324,8 +362,10 @@ export default function DirectInwardModal({ isOpen, onClose }) {
                           />
                         </label>
                         <label className="grn-quantity-field">
-                          <span className="block font-semibold text-slate-700">Unit cost (₹) <span className="text-rose-500">*</span></span>
+                          <span className="block font-semibold text-slate-700 whitespace-nowrap">Purchase cost (₹) <span className="text-rose-500">*</span></span>
                           <NumberInput
+                            ref={bindControl(item.productId, 'cost')}
+                            onKeyDown={advanceTo(item.productId, 'batchQty')}
                             min="0.01"
                             required
                             step="0.01"
@@ -334,7 +374,7 @@ export default function DirectInwardModal({ isOpen, onClose }) {
                             value={item.unitCost}
                             onChange={e => handleItemChange(item.productId, 'unitCost', e.target.value)}
                             className="text-center font-semibold"
-                            style={{ width: '6rem' }}
+                            style={{ width: '8.5rem' }}
                           />
                         </label>
                         <div className="pt-5">
@@ -359,7 +399,7 @@ export default function DirectInwardModal({ isOpen, onClose }) {
                             <tr className="text-[10px] uppercase tracking-wide text-slate-500">
                               <th className="py-1.5 pr-2 w-8 font-medium">#</th>
                               <th className="py-1.5 px-2 w-28 font-medium">Batch qty <span className="text-rose-500">*</span></th>
-                              <th className="py-1.5 px-2 w-28 font-medium">Printed MRP (₹) <span className="text-rose-500">*</span></th>
+                              <th className="py-1.5 px-2 w-28 font-medium">MRP (₹) <span className="text-rose-500">*</span></th>
                               <th className="py-1.5 px-2 font-medium">Expiry date <span className="text-rose-500">*</span></th>
                               <th className="w-10"><span className="sr-only">Remove</span></th>
                             </tr>
@@ -370,6 +410,8 @@ export default function DirectInwardModal({ isOpen, onClose }) {
                                 <td className="py-1.5 pr-2 text-slate-400 tabular-nums">{index + 1}</td>
                                 <td className="py-1.5 px-2">
                                   <NumberInput
+                                    ref={bindControl(item.productId, 'batchQty', index)}
+                                    onKeyDown={advanceTo(item.productId, 'mrp', index)}
                                     aria-label={`Batch ${index + 1} quantity for ${item.productName}`}
                                     min="1"
                                     required
@@ -382,7 +424,9 @@ export default function DirectInwardModal({ isOpen, onClose }) {
                                 </td>
                                 <td className="py-1.5 px-2">
                                   <NumberInput
-                                    aria-label={`Batch ${index + 1} printed MRP for ${item.productName}`}
+                                    ref={bindControl(item.productId, 'mrp', index)}
+                                    onKeyDown={advanceTo(item.productId, 'expiry', index)}
+                                    aria-label={`Batch ${index + 1} MRP for ${item.productName}`}
                                     min="0.01"
                                     required
                                     step="0.01"
@@ -396,7 +440,10 @@ export default function DirectInwardModal({ isOpen, onClose }) {
                                 </td>
                                 <td className="py-1.5 px-2" data-control={`expiryGroupDate-${index}`}>
                                   <DatePicker
+                                    ref={bindControl(item.productId, 'expiry', index)}
                                     native required
+                                    keyboardNavigation
+                                    onSelectNext={() => focusAfterExpiry(item, index)}
                                     min={deviceToday}
                                     disabled={isSubmitting || qty <= 0}
                                     ariaLabel={`Batch ${index + 1} expiry date for ${item.productName}`}
@@ -421,10 +468,10 @@ export default function DirectInwardModal({ isOpen, onClose }) {
                         </table>
                       </div>
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
-                        <Button variant="secondary" size="small" disabled={isSubmitting || !canAddGroup} onClick={() => addExpiryGroup(item)}>
+                        <Button ref={bindControl(item.productId, 'addBatch')} variant="secondary" size="small" disabled={isSubmitting || !canAddGroup} onClick={() => addExpiryGroup(item)}>
                           <Icon name="plus" /> Add another batch
                         </Button>
-                        <p className="text-[11px] text-slate-500">Split inward units when printed MRP or expiry differs.</p>
+                        <p className="text-[11px] text-slate-500">Split inward units when MRP or expiry differs.</p>
                       </div>
                     </div>
                   </article>
@@ -447,6 +494,7 @@ export default function DirectInwardModal({ isOpen, onClose }) {
             </div>
 
             <Button
+              ref={submitRef}
               type="submit"
               form={formId}
               disabled={isSubmitting || items.length === 0}

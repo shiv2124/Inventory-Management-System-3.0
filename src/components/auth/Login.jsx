@@ -1,3 +1,4 @@
+import { useSuccessTimeout } from '../../hooks/useSuccessTimeout';
 import Form from '../ui/Form';
 import '../../styles/auth.css';
 import BrandLogo from '../ui/BrandLogo';
@@ -32,6 +33,7 @@ export default function Login() {
   // Notifications
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  useSuccessTimeout(success, () => setSuccess(''));
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Focus Email box automatically after React finishes re-enabling inputs on a failed login

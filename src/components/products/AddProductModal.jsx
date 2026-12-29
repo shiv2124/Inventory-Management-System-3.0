@@ -161,7 +161,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
   useEffect(() => {
     if (!success) return;
     modalRef.current?.querySelector('.modal-entry-body')?.scrollTo({top:0,behavior:'smooth'});
-    const timer = setTimeout(() => setSuccess(''), 4000);
+    const timer = setTimeout(() => setSuccess(''), 2500);
     return () => clearTimeout(timer);
   }, [success]);
   if (!isOpen) return null;
@@ -490,7 +490,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
                 {/* Barcode */}
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Barcode</label>
-                  <Input maxLength={40}
+                  <Input identifier="barcode"
                     ref={barcodeRef}
                     type="text"
                     disabled={!canEditDetails}
@@ -512,6 +512,7 @@ export default function AddProductModal({ isOpen, onClose, productToEdit = null,
                   <label className="block font-semibold text-slate-700 mb-1">SKU Code <span className="text-rose-500">*</span></label>
                   <Input
                     ref={skuRef}
+                    identifier="sku"
                     type="text"
                     required={canEditDetails}
                     maxLength={40}

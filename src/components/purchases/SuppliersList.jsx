@@ -78,7 +78,7 @@ export default function SuppliersList({ onEditSupplier }) {
       return;
     } else {
       setFeedbackMessage({ type: 'success', text: res.message });
-      setTimeout(() => setFeedbackMessage(null), 3000);
+      setTimeout(() => setFeedbackMessage(null), 2500);
     }
     setDeleteConfirm(null);
   }

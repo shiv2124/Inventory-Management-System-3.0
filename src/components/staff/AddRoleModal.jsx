@@ -1,3 +1,4 @@
+import { useSuccessTimeout } from '../../hooks/useSuccessTimeout';
 import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { finishAction } from '../../hooks/actionFeedback';
 import Form from '../ui/Form';
@@ -71,6 +72,7 @@ export default function AddRoleModal({ isOpen, onClose, roleToEdit = null, onSuc
   const [dependencyNote, setDependencyNote] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  useSuccessTimeout(success, () => setSuccess(''));
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const modalRef = useRef(null);

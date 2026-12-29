@@ -24,7 +24,7 @@ import AdjustStockModal from './AdjustStockModal';
 const sorts=[{value:'oldest',label:'Oldest pending receipt',field:r=>r.view?.oldestPending||'9999'},{value:'pending',label:'Most pending units',field:r=>r.view?.summary.pending||0,type:'number',direction:'desc'},{value:'newest',label:'Latest receipt',field:r=>r.view?.latestReceipt||'',direction:'desc'},{value:'name',label:'Name A–Z',field:r=>r.product.name}];
 export default function PriceManagement() {
   const rows=usePricingViews(),{categories,getIncomingQtyForProduct}=useData(),{can}=useAuth(),{stockInputs,error}=usePricing();
-  const [params,setParams]=useSearchParams(),[tab,setTab]=useState('PENDING'),[search,setSearch]=useState('');
+  const [params,setParams]=useSearchParams(),[tab,setTab]=useState('ALL'),[search,setSearch]=useState('');
   const [stockProductId,setStockProductId]=useState(null),[adjustProduct,setAdjustProduct]=useState(null),[stockNotice,setStockNotice]=useState('');
   const selected=rows.find(r=>r.product.id===params.get('product'));
   const tracked=rows.filter(r=>r.product.status==='ACTIVE'||r.product.status==='ARCHIVED'&&r.product.stockQuantity>0);
@@ -49,11 +49,11 @@ export default function PriceManagement() {
     </div>;
   }
 
-  return <div ref={node=>list.attachTop(node)} tabIndex={-1} className="page outline-none"><PageHeader title="Manage Pricing" subtitle="Review products whose received stock is waiting for a valid selling price."/>
+  return <div ref={node=>list.attachTop(node)} tabIndex={-1} className="page outline-none"><PageHeader title="Manage Pricing" subtitle="Review products whose received stock is waiting for a valid unit price."/>
     {params.get('product')&&!selected&&<p role="status" className="card p-4 text-slate-500">The requested product is unavailable or is still loading.</p>}
     {error&&<p role="alert" className="form-validation-error feedback-error"><Icon name="alert"/>{error}</p>}
     <ListPanel><ListToolbar search={<SearchInput label="Search products" placeholder="Search by name, barcode, SKU, brand..." value={search} onChange={event=>setSearch(event.target.value)} onClear={()=>setSearch('')}/>}><div className="toolbar-controls">
-      <FilterSelect label="Products" value={tab} onChange={setTab} options={[{value:'ALL',label:'All products'},{value:'PENDING',label:'Selling price pending'}]}/>
+      <FilterSelect label="Products" value={tab} onChange={setTab} options={[{value:'ALL',label:'All products'},{value:'PENDING',label:'Unit price pending'}]}/>
       <SortSelect list={list}/>
     </div></ListToolbar>
       {!stockInputs ? <p className="panel-empty">Loading permitted stock records…</p> : !filtered.length ? <p className="panel-empty">No products match these pricing filters.</p> : (
@@ -65,7 +65,7 @@ export default function PriceManagement() {
             <td><p className="font-semibold">{row.product.name}</p><p className="text-[11px] text-slate-500">{row.product.sku}</p></td>
             {can('selling_price_view') && <td>{row.view?.price ? `₹${(row.view.price / 100).toFixed(2)}` : 'Not priced'}</td>}
             <td>{row.view?.summary.pending || 0} {row.product.unit}</td>
-            <td>{row.view?.summary.pending>0?<Badge tone="warning">Selling price pending</Badge>:<Badge tone={row.view?.ready?'success':'neutral'}>{row.view?.ready?'Ready':'No received stock'}</Badge>}</td>
+            <td>{row.view?.summary.pending>0?<Badge tone="warning">Unit price pending</Badge>:<Badge tone={row.view?.ready?'success':'neutral'}>{row.view?.ready?'Ready':'No received stock'}</Badge>}</td>
           </tr>)}</tbody>
         </Table></TableScroll>
       )}

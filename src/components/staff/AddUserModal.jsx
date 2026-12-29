@@ -57,7 +57,7 @@ export default function AddUserModal({ isOpen, onClose , onOpenAddRole, onSaved}
   useEffect(() => {
     if (!success) return;
     modalRef.current?.querySelector('.modal-entry-body')?.scrollTo({top:0});
-    const timer = setTimeout(() => setSuccess(''), 4000);
+    const timer = setTimeout(() => setSuccess(''), 2500);
     return () => clearTimeout(timer);
   }, [success]);
   const currentRole = roles.find(r => r.id === currentUser?.roleId);

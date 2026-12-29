@@ -1,3 +1,4 @@
+import { useSuccessTimeout } from '../../hooks/useSuccessTimeout';
 import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { finishAction } from '../../hooks/actionFeedback';
 import Form from '../ui/Form';
@@ -39,6 +40,7 @@ export default function AddBrandModal({ isOpen, onClose, brandToEdit = null, onS
   const [categoryIds, setCategoryIds] = useState([]);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  useSuccessTimeout(success, () => setSuccess(''));
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const wasOpenRef = useRef(false);

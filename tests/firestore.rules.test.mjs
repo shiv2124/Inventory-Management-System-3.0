@@ -30,7 +30,7 @@ const {getFirestore:getAdminFirestore}=requireBackend('firebase-admin/firestore'
 const adminApp=initializeAdmin({projectId},'rules-verification'),adminDb=getAdminFirestore(adminApp);
 function client(uid){if(clientByUid.has(uid))return clientByUid.get(uid);const app=initializeApp({projectId,apiKey:'demo-only',appId:'demo-only'},uid);const db=getFirestore(app);connectFirestoreEmulator(db,hostname,Number(port),{mockUserToken:{sub:uid}});setTenantProfile({storeId});tenantDbs.add(db);clients.push({app,db});clientByUid.set(uid,db);return db;}
 const owner=client('owner'),maker=client('maker'),checker=client('checker'),creator=client('creator'),margin=client('margin'),receiver=client('receiver'),financeReceiver=client('financeReceiver'),cashier=client('cashier'),posOnly=client('pos-only'),inactive=client('inactive'),viewer=client('viewer'),manager=client('manager'),legacyDisabled=client('legacy-disabled');
-const zeroProduct=id=>({id,name:`Test ${id}`,sku:`SKU-${id}`,barcode:'',brand:'Store Brand',categoryId:'root',departmentId:'root',subCategoryId:null,unit:'pcs',mrp:0,sellingPrice:0,stockQuantity:0,incomingQty:0,reorderLevel:10,preferredOrderQty:30,gstPercent:5,returnable:true,stockRotation:'FEFO',status:'ACTIVE',createdBy:'Creator',createdByUid:'creator',createdAt:'2026-12-09'});
+const zeroProduct=id=>({id,name:`Test ${id}`,sku:`SKU-${id.toUpperCase()}`,barcode:'',brand:'Store Brand',categoryId:'root',departmentId:'root',subCategoryId:null,unit:'pcs',mrp:0,sellingPrice:0,stockQuantity:0,incomingQty:0,reorderLevel:10,preferredOrderQty:30,gstPercent:5,returnable:true,stockRotation:'FEFO',status:'ACTIVE',createdBy:'Creator',createdByUid:'creator',createdAt:'2026-12-09'});
 const denied=promise=>assert.rejects(promise,error=>error.code==='permission-denied');
 function value(v){if(v===null)return {nullValue:null};if(Array.isArray(v))return {arrayValue:{values:v.map(value)}};if(typeof v==='object')return {mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,v])=>[k,value(v)]))}};if(typeof v==='number')return Number.isInteger(v)?{integerValue:String(v)}:{doubleValue:v};if(typeof v==='boolean')return {booleanValue:v};return {stringValue:v};}
 async function seed(path,data){const parts=path.split('/');const global=['users','stores','store_accounts','store_memberships'].includes(parts[0]);const fullPath=global||parts[0]==='stores'?path:`stores/${storeId}/${path}`;const profile=parts[0]==='users'?{...data,storeId}:data;const res=await fetch(`http://${host}/v1/projects/${projectId}/databases/(default)/documents/${fullPath}`,{method:'PATCH',headers:{Authorization:'Bearer owner','Content-Type':'application/json'},body:JSON.stringify({fields:Object.fromEntries(Object.entries(profile).map(([k,v])=>[k,value(v)]))})});assert.equal(res.status,200,await res.text());}
@@ -72,11 +72,18 @@ test('creator creates category, subcategory, brand and zero-price product throug
   const product=zeroProduct('made-product');await commitUnique(creator,'products',product,[{collectionName:'products',id:product.id,data:product},{collectionName:'product_costs',id:product.id,data:{id:product.id,productId:product.id,purchasePrice:0,costPrice:0,marginPercent:0}}],false);
 });
 test('creator cannot set master selling price, MRP or inline margin policy',async()=>{await denied(updateDoc(doc(creator,'products','made-product'),{sellingPrice:99}));await denied(updateDoc(doc(creator,'products','made-product'),{mrp:99}));await denied(updateDoc(doc(creator,'categories','made-root'),{minimumMargin:1}));});
-test('same SKU identity cannot be reassigned to a duplicate product',async()=>{const p={...zeroProduct('duplicate'),sku:'SKU-made-product'};await assert.rejects(commitUnique(creator,'products',p,[{collectionName:'products',id:p.id,data:p}],false),/already exists/);});
+
+test('product writes reject malformed SKU and barcode formats',async()=>{
+  for(const [id,fields] of [['invalid-sku',{sku:'BAD SKU'}],['invalid-barcode',{barcode:'12A45678'}],['short-barcode',{barcode:'1234567'}]]){
+    const product={...zeroProduct(id),...fields};
+    await denied(commitUnique(creator,'products',product,[{collectionName:'products',id,data:product}],false));
+  }
+});
+test('same SKU identity cannot be reassigned to a duplicate product',async()=>{const p={...zeroProduct('duplicate'),sku:'SKU-MADE-PRODUCT'};await assert.rejects(commitUnique(creator,'products',p,[{collectionName:'products',id:p.id,data:p}],false),/already exists/);});
 
 for(const [type,collectionName,template]of [['CATEGORY','categories',{parentId:null}],['SUBCATEGORY','categories',{parentId:'root'}],['BRAND','brands',{origin:'India',categoryId:'root'}],['PRODUCT','products',zeroProduct('unused')]])test(`${type} proposal and independent approval retain mirrored summary and identity`,async()=>{
   const id=`proposed-${type.toLowerCase()}`,ticketId=`ticket-${type.toLowerCase()}`;
-  const itemData={...template,id,name:`Proposed ${type}`,status:'PENDING_APPROVAL',createdByUid:'maker',...(type==='PRODUCT'?{sku:`SKU-${id}`,purchasePrice:0,costPrice:0,marginPercent:0}:{})};
+  const itemData={...template,id,name:`Proposed ${type}`,status:'PENDING_APPROVAL',createdByUid:'maker',...(type==='PRODUCT'?{sku:`SKU-${id.toUpperCase()}`,purchasePrice:0,costPrice:0,marginPercent:0}:{})};
   if(type==='PRODUCT')delete itemData.incomingQty;
   const ticket={id:ticketId,type,title:`New ${type}`,itemData,submittedBy:'Maker',submittedByUid:'maker',submittedAt:'2026-12-09',status:'PENDING'};
   const writes=[{collectionName:'approvals',id:ticketId,data:ticket},{collectionName:'catalog_requests',id:ticketId,data:pendingSummary(ticket)},...(type!=='PRODUCT'?[{collectionName,id,data:itemData}]:[])];
@@ -320,7 +327,7 @@ test('register opening rejects fabricated balances and unlinked ledger entries',
   }
 });
 
-test('trusted checkout supports 105 products and preserves receipt stock and store identity',async()=>{
+test('trusted checkout rejects over eight products and preserves receipt stock and store identity',async()=>{
   const db=tenantDatabase(adminDb,storeId);
   if(!(await db.doc('margin_policy_versions/__epoch').get()).exists)await seed('margin_policy_versions/__epoch',{version:'bulk-epoch'});
   const epoch=(await db.doc('margin_policy_versions/__epoch').get()).data().version;
@@ -340,13 +347,15 @@ test('trusted checkout supports 105 products and preserves receipt stock and sto
   for(const [shard,products] of Object.entries(guards))await seed('spark_sale_guards/'+shard,{products});
   await seed('register_sessions/pos-only_big',{id:'pos-only_big',cashierUid:'pos-only',status:'OPEN',openingPaise:0,cashSalesPaise:0,cashRefundsPaise:0,cashInPaise:0,cashOutPaise:0});
   await seed('register_owners/pos-only',{sessionId:'pos-only_big'});
-  const request={action:'checkout',operationId:'big-sale',lines,payment:{cashPaise:472500,cashTenderedPaise:472500}};
+  const oversized={action:'checkout',operationId:'oversized-sale',lines,payment:{cashPaise:472500,cashTenderedPaise:472500}};
+  await assert.rejects(handleLargeCheckout(db,'pos-only',oversized),/at most 8/);
+  const request={action:'checkout',operationId:'big-sale',lines:lines.slice(0,8),payment:{cashPaise:36000,cashTenderedPaise:36000}};
   const result=await handleLargeCheckout(db,'pos-only',request);
-  assert.equal(result.sale.lines.length,105);
+  assert.equal(result.sale.lines.length,8);
   assert.equal(result.sale.shop.name,'Rules test store');
-  for(const line of lines){
-    assert.equal((await db.doc('receipt_stock/'+line.productId).get()).data().quantity,9);
-    assert.equal((await db.doc('products/'+line.productId).get()).data().stockQuantity,9);
+  for(const [index,line] of lines.entries()){
+    assert.equal((await db.doc('receipt_stock/'+line.productId).get()).data().quantity,index<8?9:10);
+    assert.equal((await db.doc('products/'+line.productId).get()).data().stockQuantity,index<8?9:10);
   }
   assert.equal((await handleLargeCheckout(db,'pos-only',request)).saleId,result.saleId);
 });

@@ -50,7 +50,7 @@ function payment(data, total) {
   if (cashTenderedPaise < cashPaise) fail('Cash tendered is less than the cash allocation.');
   const method = data.electronicMethod;
   const reference = text(data.reference, 100);
-  if (electronicPaise && (!['UPI', 'CARD', 'MIXED'].includes(method) || !reference || data.confirmed !== true)) fail('Confirm the electronic payment on your terminal and enter its reference.');
+  if (electronicPaise && !['UPI', 'CARD', 'MIXED'].includes(method)) fail('Select a valid electronic payment method.');
   return { cashPaise, electronicPaise, cardPaise, upiPaise, cashTenderedPaise, changePaise: cashTenderedPaise - cashPaise, electronicMethod: electronicPaise ? method : '', reference, verification: electronicPaise ? 'MANUALLY_RECORDED' : 'CASH_RECORDED' };
 }
 function movement(db, tx, product, delta, balance, actor, referenceId, now, suffix, type) {
@@ -120,6 +120,7 @@ export async function handleSalesAction(db, uid, data) {
         result = { holdId: holdRef.id, message: 'Bill held. Stock has not been deducted.' };
       }
     } else if (action === 'checkout') {
+      if (Array.isArray(data.lines) && data.lines.length > 8) fail('A sale can contain at most 8 different products. Remove a product before completing the sale.');
       const session = await activeSession(tx, db, uid);
       const inputLines = cartLines(data.lines);
       const productRefs = inputLines.map(line => db.doc(`products/${line.productId}`));
@@ -174,8 +175,7 @@ export async function handleSalesAction(db, uid, data) {
       const tender = payment(data.payment || {}, totalPaise);
       const saleId = `${uid}_${operationId}`;
       const customer = text(data.customer, 100), customerPhone = text(data.customerPhone, 16);
-      if (!customer) fail('Enter the customer name.');
-      if (!/^\+[1-9][0-9]{6,14}$/.test(customerPhone)) fail('Enter a valid customer mobile number.');
+      if (customerPhone && !/^\+[1-9][0-9]{6,14}$/.test(customerPhone)) fail('Enter a valid customer mobile number.');
       const sale = { id: saleId, number: `SALE-${year}-${String(sequence).padStart(6, '0')}`, cashierUid: uid, cashierName: actor.name || 'Staff', sessionId: session.ref.id, customer, customerPhone, lines, totalPaise, taxPaise: lines.reduce((s, l) => s + l.taxPaise, 0), discountPaise: lines.reduce((s, l) => s + l.discountPaise, 0), refundedPaise: 0, payment: tender, status: 'COMPLETED', createdAt: now, shop: { ...(shop.exists ? shop.data() : {}), name: store?.data()?.name || (shop.exists && store.data().name) || 'PulseStore' } };
       tx.set(counterRef, { value: sequence, updatedAt: now });
       products.forEach((snap, index) => {

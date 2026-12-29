@@ -414,7 +414,7 @@ onChange={e => setSearchQuery(e.target.value)}  />
                     <tr>
                       <th >Product & Barcode</th>
                       <th >Category & Brand</th>
-                      <th >Active selling price</th>
+                      <th >Active unit price</th>
 
                       <th >Rotation & Policy</th>
                       {hasProductRowActions && <th className="text-right">Actions</th>}

@@ -84,7 +84,7 @@ export default function RegisterSessions() {
     });
   }
 
-  return <div ref={node => list.attachTop(node)} tabIndex={-1} className="page outline-none"><PageHeader title="Register Sessions" subtitle="Open your till, record authorized cash movements and reconcile the drawer at closing." /><SalesNotice task={task} />
+  return <div ref={node => list.attachTop(node)} tabIndex={-1} className="page outline-none"><PageHeader title="Register Sessions" subtitle="Open your till, record authorized cash movements and reconcile the drawer at closing." /><SalesNotice task={task} hideSuccess={task.notice === 'Register opened.'} />
     {canBill && <Card className="register-summary p-5 space-y-4">
       {!session ? <Form onKeyDown={advanceOnEnter} onSubmit={() => task.run('openRegister', { openingPaise: paise(opening), registerName: register }, () => publishAction('Register opened.', { path: '/sales/pos' }))}>
         <fieldset disabled={task.locked} className="register-fields">

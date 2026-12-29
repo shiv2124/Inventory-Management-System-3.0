@@ -127,8 +127,11 @@
   .date-picker-native-toggle .icon { width: 1rem; height: 1rem; }
   .modern-date-input { @apply bg-white text-slate-800 shadow-xs; min-width: 9rem; }
   .modern-date-input::-webkit-calendar-picker-indicator { opacity: .72; cursor: pointer; }
-  .pos-session-toolbar { @apply flex flex-wrap items-center justify-between gap-4 p-4; }
-  .pos-session-toolbar-left { @apply flex flex-wrap items-center gap-3; }
+  .pos-session-toolbar { @apply flex flex-wrap items-center justify-between gap-3 px-4 py-2; width: 100%; }
+  .pos-session-toolbar-left { @apply flex flex-wrap items-center gap-2; }
+  .pos-session-toolbar-left .form-select { width: 9rem; }
+  .pos-register-summary { @apply flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-4 text-base; width: 100%; }
+  .pos-bill-actions { @apply flex flex-wrap items-center justify-between gap-4; }
   .pos-recent-receipts { @apply flex items-center gap-3 text-xs text-slate-700; }
   .filter-tabs { @apply inline-flex max-w-full overflow-x-auto items-center gap-0.5 bg-slate-100 p-0.5; border-radius: var(--control-radius); }
   .filter-tab { @apply px-3 py-1.5 text-xs font-medium text-slate-500 whitespace-nowrap transition-colors cursor-pointer hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed; min-height: 2rem; border-radius: calc(var(--control-radius) - 2px); }

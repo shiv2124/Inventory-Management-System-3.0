@@ -12,7 +12,7 @@ export function pricingUrl(productId,context={}) {
 export function pricingBreadcrumb(pathname,search,products=[]) {
   if(pathname!==PRICING_PATH)return null;
   const productId=new URLSearchParams(search).get('product');
-  return [{label:'Items'},{label:'Products',to:'/items/products'},
+  return [{label:'Products',to:'/items/products'},
     {label:'Manage Pricing',...(productId?{to:PRICING_PATH}:{})},
     ...(productId?[{label:products.find(p=>p.id===productId)?.name||'Product details'}]:[])];
 }

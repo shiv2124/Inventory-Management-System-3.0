@@ -53,7 +53,7 @@ test('Spark receiving records quantities while the public PO projection omits co
   assert.equal((await getDoc(doc(clients.receiver.db,'purchase_order_receiving',poId))).data().status,'COMPLETED');
   const pending=await invoke('viewer',{action:'availability'});assert.equal(pending.water.pending,20);});
 test('Spark price review blocks lower-MRP stock while approving eligible batches',async()=>{await invoke('pricer',{action:'activatePrice',productId:'water',price:52,shelfConfirmed:true,expectedVersion:1});const mixed=await invoke('viewer',{action:'availability'});assert.equal(mixed.water.sellable,10);assert.equal(mixed.water.pending,10);await invoke('pricer',{action:'setPrice',productId:'water',price:48,expectedVersion:2});const data=await invoke('viewer',{action:'availability'});assert.equal(data.water.sellable,20);assert.equal(data.legacy.unallocated,23);});
-test('Spark register and checkout allocate two batches with no cost disclosure',async()=>{await invoke('cashier',{action:'openRegister',operationId:'open1',openingPaise:50000,registerName:'Test'},'sales');const result=await invoke('cashier',{action:'checkout',customer:'Test Customer',customerPhone:'+12025550101',operationId:'sale1',lines:[{productId:'water',quantity:12,expectedPricePaise:4800,unitPricePaise:4800,discountPaise:0}],payment:{cashPaise:57600,cashTenderedPaise:60000}},'sales');assert.equal(result.sale.totalPaise,57600);assert.deepEqual(result.sale.lines[0].batchAllocations.map(a=>a.quantity),[10,2]);assert.equal((await getDoc(doc(clients.owner.db,'products','water'))).data().stockQuantity,8);});
+test('Spark anonymous split checkout allocates two batches without terminal confirmation',async()=>{await invoke('cashier',{action:'openRegister',operationId:'open1',openingPaise:50000,registerName:'Test'},'sales');const result=await invoke('cashier',{action:'checkout',customer:'',customerPhone:'',operationId:'sale1',lines:[{productId:'water',quantity:12,expectedPricePaise:4800,unitPricePaise:4800,discountPaise:0}],payment:{cashPaise:27600,electronicPaise:30000,cardPaise:30000,upiPaise:0,electronicMethod:'CARD',cashTenderedPaise:27600}},'sales');assert.equal(result.sale.totalPaise,57600);assert.equal(result.sale.payment.cardPaise,30000);assert.deepEqual(result.sale.lines[0].batchAllocations.map(a=>a.quantity),[10,2]);assert.equal((await getDoc(doc(clients.owner.db,'products','water'))).data().stockQuantity,8);});
 test('Spark returns restore the original batch and preserve the original bill price',async()=>{await invoke('cashier',{action:'refund',operationId:'refund1',saleId:'cashier_sale1',reason:'Unopened return',method:'CASH',returns:[{productId:'water',quantity:1,restock:true}]},'sales');assert.equal((await getDoc(doc(clients.owner.db,'products','water'))).data().stockQuantity,9);});
 test('Spark direct writes cannot bypass cost visibility, margin policy, or maker-checker',async()=>{
   await assert.rejects(getDocs(collection(clients.viewer.db,'product_costs')));
@@ -99,11 +99,8 @@ test('A single approved PR can reserve and receive one supplier PO for 50 produc
   const reviewed=await invoke('pricer',{action:'approveStockMany',products:items.map(i=>({productId:i.productId}))});
   assert.equal(reviewed.success,true,JSON.stringify(reviewed.outcomes.filter(o=>!o.success)));
   const request={action:'checkout',customer:'Test Customer',customerPhone:'+12025550101',operationId:'linkedBulkSale',lines:items.map(i=>({productId:i.productId,quantity:1,expectedPricePaise:4500,unitPricePaise:4500,discountPaise:0})),payment:{cashPaise:225000,cashTenderedPaise:225000}};
-  const sale=await handleLargeCheckout(tenantDatabase(adminDb,storeId),'cashier',request);
-  assert.equal(sale.sale.lines.length,50);
-  assert.equal(sale.sale.totalPaise,225000);
-  assert.equal((await handleLargeCheckout(tenantDatabase(adminDb,storeId),'cashier',request)).saleId,sale.saleId);
-  for(const item of items)assert.equal((await getDoc(doc(clients.owner.db,'products',item.productId))).data().stockQuantity,9);
+  await assert.rejects(handleLargeCheckout(tenantDatabase(adminDb,storeId),'cashier',request),/at most 8 different products/);
+  for(const item of items)assert.equal((await getDoc(doc(clients.owner.db,'products',item.productId))).data().stockQuantity,10);
 
 });
 

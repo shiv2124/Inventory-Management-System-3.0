@@ -21,7 +21,7 @@ export default function GRNDetailsModal({ receipt, onClose }) {
           <span>Received on <strong>{storeCalendarDate(receipt.createdAt) || '—'}</strong></span>
         </div>
         <p>Accepted {receipt.totalAcceptedQty} · Rejected {receipt.totalDamagedQty}{hasMissing && <> · Missing {totalMissing}</>} · Recorded by {receipt.receivedBy}</p>
-        <TableScroll><Table><thead><tr><th>Product / SKU</th><th>Accepted</th><th>Rejected</th>{hasMissing && <th>Missing</th>}<th>Batch qty</th><th>Expiry date</th><th>Batch</th>{can('mrp_view')&&<th>Printed MRP</th>}</tr></thead>
+        <TableScroll><Table><thead><tr><th>Product / SKU</th><th>Accepted</th><th>Rejected</th>{hasMissing && <th>Missing</th>}<th>Batch qty</th><th>Expiry date</th><th>Batch</th>{can('mrp_view')&&<th>MRP</th>}</tr></thead>
           <tbody>{(receipt.receivedItems || []).flatMap((item, index) => {
             const groups = item.batchAllocations?.length ? item.batchAllocations : [{ quantity: item.receivedQty || 0, expiryDate: item.expiryDate || '', batchId: item.batchNumber || '', mrp: null, legacy: true }];
             return groups.flatMap((group, groupIndex) => [<tr key={`${item.productId}-${index}-${groupIndex}`} className={groups.length > 1 ? 'grn-batch-row' : undefined}>

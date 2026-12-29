@@ -77,7 +77,7 @@ export default function AddCategoryModal({
   useEffect(() => {
     if (!success) return;
     modalRef.current?.querySelector('.modal-entry-body')?.scrollTo({top:0});
-    const timer = setTimeout(() => setSuccess(''), 4000);
+    const timer = setTimeout(() => setSuccess(''), 2500);
     return () => clearTimeout(timer);
   }, [success]);
   if (!isOpen) return null;

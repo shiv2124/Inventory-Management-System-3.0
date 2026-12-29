@@ -1,6 +1,9 @@
+import { validIdentifier } from './identifierPolicy.js';
 // Shared browser/service limits. These are business limits, independent of storage limits.
 export const FIELD_LIMITS = Object.freeze({ roleName:40, description:200, staffName:60, productName:100, categoryName:50, brandName:50, supplierName:100, email:150, password:64, sku:40, barcode:40, invoice:40, reference:100, note:250, address:250, gstin:15, phone:10, text:80, quantity:100000, money:1000000, reorder:10000 });
 export function entityIssue(kind,data){
+ if(kind==='products'&&data.sku!==undefined&&!validIdentifier(data.sku,'sku'))return 'SKU must be 3–32 uppercase letters, digits, hyphens or underscores, starting with a letter or digit.';
+ if(kind==='products'&&data.barcode&&!validIdentifier(data.barcode,'barcode'))return 'Enter a valid 8, 12, 13 or 14 digit GTIN with a valid check digit.';
  const max={roles:40,users:60,categories:50,brands:50,products:100,suppliers:100}[kind]||100;
  if(typeof data.name==='string'&&(!data.name.trim()||data.name.length>max))return `Name must contain 1 to ${max} characters.`;
  if(kind==='roles'&&data.description?.length>200)return 'Role description must be 200 characters or fewer.';

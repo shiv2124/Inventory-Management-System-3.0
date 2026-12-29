@@ -254,7 +254,7 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
             <div>
               <h3 className="text-sm font-bold text-slate-900">Create Purchase Order (PO)</h3>
               <p className="text-[11px] text-slate-500">
-                Plan inventory replenishment, negotiate unit costs, and send order vouchers to suppliers.
+                Plan inventory replenishment, negotiate purchase costs, and send order vouchers to suppliers.
               </p>
             </div>
           </div>
@@ -374,7 +374,7 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
           </div>
 
           {/* Section 3: Line Items Table */}
-          <div className="border border-slate-200 rounded-xl overflow-hidden">
+          <div className="border border-slate-200 rounded-xl overflow-x-auto">
             {orderItems.length === 0 ? (
               <div className="p-8 text-center text-slate-400 space-y-1">
                 <span className="text-2xl block mb-1"><Icon name="package" /></span>
@@ -382,12 +382,12 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
                 <p className="text-[11px]">Type in the search box above to add items to your purchase order.</p>
               </div>
             ) : (
-              <table className="w-full text-left text-xs">
+              <table className="w-full min-w-[640px] text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold text-[10px] uppercase tracking-wider">
                   <tr>
                     <th className="px-4 py-3">Product Name</th>
-                    <th className="px-3 py-3 w-28 text-center">Order Qty</th>
-                    <th className="px-3 py-3 w-28 text-right">Unit Cost (₹)</th>
+                    <th className="px-3 py-3 w-28 text-center whitespace-nowrap">Order Qty <span className="text-rose-500">*</span></th>
+                    <th className="px-3 py-3 min-w-40 text-right whitespace-nowrap">Purchase cost (₹) <span className="text-rose-500">*</span></th>
                     <th className="px-3 py-3 w-32 text-right">Line Total (₹)</th>
                     <th className="px-3 py-3 w-10 text-center"></th>
                   </tr>
@@ -421,7 +421,7 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
                            style={{"width":"5rem"}} />
                         </td>
 
-                        {/* Unit Cost */}
+                        {/* Purchase cost */}
                         <td className="px-3 py-2.5 text-right">
                           <NumberInput
                             ref={node => { costRefs.current[item.productId] = node; }}
@@ -432,7 +432,7 @@ export default function CreatePOModal({ isOpen, onClose, onSaved, sourcePR = nul
                             value={item.unitCost}
                             onChange={e => handleItemChange(item.productId, 'unitCost', e.target.value)}
                             className="text-right font-semibold"
-                           style={{"width":"6rem"}} />
+                            style={{ width: '8.5rem' }} />
                         </td>
 
                         {/* Line Total */}

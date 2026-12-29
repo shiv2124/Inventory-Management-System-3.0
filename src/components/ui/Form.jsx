@@ -21,7 +21,7 @@ function markRequiredLabels(form) {
   }
   for (const label of marked) label.classList.add('auto-required-label');
 }
-export default function Form({onSubmit,children,className='',ref:forwardedRef,...props}){
+export default function Form({onSubmit,children,className='',ref:forwardedRef,validationAtEnd=false,...props}){
   const local=useRef(null),busy=useRef(false),[pending,setPending]=useState(false),[error,setError]=useState('');
   const previousNotice=useRef('');
   const modalEntry = className.split(/\s+/).includes('modal-entry-form');
@@ -58,7 +58,8 @@ export default function Form({onSubmit,children,className='',ref:forwardedRef,..
     }
     previousNotice.current = text;
   });
-  const content = <>{error&&<div role="alert" className="form-validation-error feedback-error"><Icon name="alert" /> <span>{error}</span></div>}{body}</>;
+  const validationNotice = error&&<div role="alert" className={`form-validation-error feedback-error${validationAtEnd ? ' sticky bottom-2 z-10' : ''}`}><Icon name="alert" /> <span>{error}</span></div>;
+  const content = <>{!validationAtEnd&&validationNotice}{body}{validationAtEnd&&validationNotice}</>;
   const layoutClass = modalEntry ? `modal-entry-form modal-entry-layout ${className.includes('-mx-6') ? 'modal-entry-inset' : ''}` : className;
   const contentClass = className.split(/\s+/).filter(token => token && !['modal-entry-form','-mx-6'].includes(token)).join(' ');
   return <form {...props} className={layoutClass} autoComplete={props.autoComplete ?? 'off'} noValidate aria-busy={pending} ref={node=>{local.current=node;if(typeof forwardedRef==='function')forwardedRef(node);else if(forwardedRef)forwardedRef.current=node;}} onChange={event=>{setError('');props.onChange?.(event);}} onSubmit={async event=>{

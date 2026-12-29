@@ -234,6 +234,19 @@ test('checkout allocates across two batches at one approved price; refund restor
   assert.equal(db.read('products/water').stockQuantity,9);assert.equal(db.read('sales/'+result.saleId).status,'PARTIALLY_REFUNDED');
 });
 
+test('checkout accepts anonymous electronic and split payments without a terminal reference', async () => {
+  const db = fixture();
+  await handleInventoryAction(db, 'receiver', receive('payment-test', 20));
+  await handleSalesAction(db, 'owner', { action: 'openRegister', operationId: 'payment-open', openingPaise: 0, registerName: 'Counter' });
+  const request = { action: 'checkout', operationId: 'split-sale', lines: [{ productId: 'water', quantity: 1, expectedPricePaise: 4500, unitPricePaise: 4500, discountPaise: 0 }], payment: { cashPaise: 2000, electronicPaise: 2500, cardPaise: 2500, upiPaise: 0, cashTenderedPaise: 2000, electronicMethod: 'CARD' } };
+  const result = await handleSalesAction(db, 'owner', request);
+  assert.equal(result.sale.customer, '');
+  assert.equal(result.sale.customerPhone, '');
+  assert.equal(result.sale.payment.cardPaise, 2500);
+  await assert.rejects(handleSalesAction(db, 'owner', { ...request, operationId: 'too-many', lines: Array.from({ length: 9 }, (_, i) => ({ productId: `p${i}` })) }), /at most 8/);
+  await assert.rejects(handleSalesAction(db, 'owner', { ...request, operationId: 'bad-split', payment: { ...request.payment, cashPaise: 1 } }), /allocations must equal/);
+});
+
 test('PO creation rejects missing or zero purchase costs before writing an order',async()=>{
  for(const unitCost of ['',null,undefined,0,'0',-1]){
   const db=fixture();db.put('users/buyer',{roleId:'buyer',isActive:true});db.put('roles/buyer',{permissions:['po_create','products_view_cost']});

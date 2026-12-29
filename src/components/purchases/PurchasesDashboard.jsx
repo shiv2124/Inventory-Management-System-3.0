@@ -101,7 +101,7 @@ export default function PurchasesDashboard({ viewMode = 'ORDERS' }) {
   function showToast(type, text, persistent=false) {
     clearTimeout(feedbackTimer.current);
     setFeedback({ type, text });
-    if(!persistent) feedbackTimer.current=setTimeout(() => setFeedback(null), 4500);
+    if(!persistent) feedbackTimer.current=setTimeout(() => setFeedback(null), type === 'success' ? 2500 : 4500);
   }
   function recordedGRN(result){
     publishAction('GRN recorded successfully.', { id: result.item?.id || result.grnId });

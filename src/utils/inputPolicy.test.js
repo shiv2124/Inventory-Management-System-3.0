@@ -1,9 +1,14 @@
-import { spinnerMinimum } from './numericInput.js';
+import { spinnerMinimum, acceptsStockQuantity } from './numericInput.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {entityIssue,payloadIssue} from '../../functions/fieldPolicy.js';
 import {validateEmail,validatePassword} from './validation.js';
 import {formIssue} from './formValidation.js';
+
+test('stock quantity entry is bounded and supports three decimal places', () => {
+  for (const value of ['', '1', '100000', '12.345', '0.001']) assert.equal(acceptsStockQuantity(value), true);
+  for (const value of ['100001', '999999999999999', '1e9', '-1', '1.2345']) assert.equal(acceptsStockQuantity(value), false);
+});
 test('text boundaries are shared by UI services and business endpoints',()=>{
  for(const [kind,max]of [['roles',40],['users',60],['categories',50],['brands',50],['products',100],['suppliers',100]]){assert.equal(entityIssue(kind,{name:'a'.repeat(max)}),'');assert.ok(entityIssue(kind,{name:'a'.repeat(max+1)}));}
  for(const value of [Infinity,NaN,1000001])assert.ok(payloadIssue({unitCost:value}));

@@ -1,3 +1,4 @@
+import { useSuccessTimeout } from '../../hooks/useSuccessTimeout';
 import { userErrorMessage } from '../../services/userErrorMessage.js';
 import { finishAction } from '../../hooks/actionFeedback';
 import { validateEmail } from '../../utils/validation';
@@ -206,6 +207,7 @@ function SupplierForm({ onClose, supplierToEdit = null, onSaved }) {
 
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  useSuccessTimeout(success, () => setSuccess(''));
   const [isSubmitting, setIsSubmitting] = useState(false);
 
 

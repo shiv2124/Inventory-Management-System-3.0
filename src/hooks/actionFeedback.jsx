@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import SuccessNotice from '../components/ui/SuccessNotice';
+import { SUCCESS_DURATION } from './useSuccessTimeout';
 
 // eslint-disable-next-line react-refresh/only-export-components -- Shared provider hooks and action helpers intentionally live with their UI module.
 export function publishAction(message, options = {}) {
@@ -32,7 +33,7 @@ export default function ActionNotice() {
       timer.current = setTimeout(() => {
         setNotice(null);
         if (id && window.location.pathname === destination && new URLSearchParams(window.location.search).get('focus') === id) navigate(destination, { replace: true });
-      }, 4000);
+      }, SUCCESS_DURATION);
     }
     window.addEventListener('pulse:action-success', receive);
     return () => window.removeEventListener('pulse:action-success', receive);

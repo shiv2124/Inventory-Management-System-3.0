@@ -41,7 +41,7 @@
 .price-impact-table .price-margin-invalid{color:#be123c;font-weight:700}.price-impact-table .price-result-invalid .badge{border-color:#fda4af;background:#fff1f2;color:#be123c}
 
 .pricing-header-notice{margin:0 0 16px}.pricing-product-header{scroll-margin-top:90px}
-.date-picker-native{width:100%;min-width:0;height:40px}.date-picker-native.grn-expiry-date{width:min(20.5rem,100%)}
+.date-picker-native{width:100%;min-width:0;height:40px}.date-picker-native-wrap.grn-expiry-date{width:min(20.5rem,100%)}
 
 /* Dark surfaces for stock and pricing screens and their dialogs. */
 :root[data-theme="dark"] :is(.stock-issues-dialog, .stock-details-drawer,

@@ -25,7 +25,7 @@ export default function CatalogDetailsModal({ item, mode = 'CATALOG', availabili
   const titleId = useId();
   const bodyRef = useRef(null);
   const [feedback,setFeedback] = useState(null);
-  useEffect(()=>{if(!feedback)return undefined;const timer=setTimeout(()=>setFeedback(null),5000);return()=>clearTimeout(timer);},[feedback]);
+  useEffect(()=>{if(!feedback)return undefined;const timer=setTimeout(()=>setFeedback(null),feedback.error?5000:2500);return()=>clearTimeout(timer);},[feedback]);
   function showFeedback(message, error=false) {
     setFeedback({message,error});
     if(!error)bodyRef.current?.scrollTo({top:0,behavior:'smooth'});
@@ -131,7 +131,7 @@ export default function CatalogDetailsModal({ item, mode = 'CATALOG', availabili
                 {linkedBrands.length ? <ul className="divide-y divide-slate-100">{linkedBrands.map(brand => <li key={brand.id} className="flex items-center justify-between gap-4 py-3"><span className="font-medium">{brand.name}</span><Status value={brand.status} /></li>)}</ul> : <p className="py-6 text-sm text-slate-500">No brands linked yet.</p>}
               </section>}
               {canViewProducts && <section><div className="flex items-baseline justify-between border-b border-slate-200 pb-3"><h3 className="font-bold text-slate-900">Active products</h3><span className="text-xs text-slate-500">{linked.length} items</span></div>
-                {linked.length ? <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="text-slate-500"><tr><th className="py-3 font-medium">Product / SKU</th><th className="py-3 px-3 font-medium text-right">Stock</th><th className="py-3 font-medium text-right">Selling price</th></tr></thead>
+                {linked.length ? <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="text-slate-500"><tr><th className="py-3 font-medium">Product / SKU</th><th className="py-3 px-3 font-medium text-right">Stock</th><th className="py-3 font-medium text-right">Unit price</th></tr></thead>
                   <tbody className="divide-y divide-slate-100">{linked.map(p => <tr key={p.id}><td className="py-4 pr-3"><p className="font-semibold text-slate-900">{p.name}</p><p className="mt-1 font-mono text-slate-500">{p.sku || 'No SKU'}</p></td><td className="px-3 py-4 text-right whitespace-nowrap tabular-nums">{p.stockQuantity ?? 0} {p.unit || 'pcs'}</td><td className="py-4 text-right font-semibold tabular-nums">{!can('selling_price_view') ? 'Restricted' : prices[p.id]?.pricePaise > 0 ? money(prices[p.id].pricePaise / 100) : 'Pricing pending'}</td></tr>)}</tbody></table></div> : <p className="py-8 text-sm text-slate-500">No active products linked to this {TYPES[type]?.toLowerCase()}.</p>}
               </section>}
             </>
