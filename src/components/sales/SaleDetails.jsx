@@ -26,21 +26,6 @@ function paymentEntries(payment = {}) {
   return rows;
 }
 
-function taxBreakdown(lines) {
-  const rates = new Map();
-  for (const line of lines) {
-    const rate = Number(line.gstPercent) || 0;
-    const tax = Number(line.taxPaise) || 0;
-    const total = Number(line.totalPaise) || 0;
-    const row = rates.get(rate) || { rate, taxable: 0, tax: 0, total: 0 };
-    row.taxable += total - tax;
-    row.tax += tax;
-    row.total += total;
-    rates.set(rate, row);
-  }
-  return [...rates.values()].sort((a, b) => a.rate - b.rate);
-}
-
 function receiptDateParts(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return { date: '—', time: '—' };
@@ -58,18 +43,10 @@ export default function SaleDetails({ sale, onClose }) {
   const payments = paymentEntries(sale.payment);
   const saleRefunds = refunds.filter(r => r.saleId === sale.id);
   const hasDiscount = sale.lines.some(line => Number(line.discountPaise) > 0);
-  const taxes = taxBreakdown(sale.lines);
-  const hasTaxComponents = sale.lines.length > 0 && sale.lines.every(line =>
-    ['cgstPaise', 'sgstPaise', 'igstPaise'].every(key => Number.isFinite(line[key])));
-  const taxComponents = hasTaxComponents ? [
-    ['CGST', sale.lines.reduce((sum, line) => sum + line.cgstPaise, 0)],
-    ['SGST', sale.lines.reduce((sum, line) => sum + line.sgstPaise, 0)],
-    ['IGST', sale.lines.reduce((sum, line) => sum + line.igstPaise, 0)],
-  ].filter(([, amount]) => amount > 0) : [];
   const dateParts = receiptDateParts(sale.createdAt);
   const shop = sale.shop || {};
   const currentAddress = !shop.address && shopContext?.shop?.address;
-  const subtotal = taxes.reduce((sum, row) => sum + row.taxable, 0);
+  const subtotal = sale.lines.reduce((sum, line) => sum + (Number(line.totalPaise) || 0) - (Number(line.taxPaise) || 0), 0);
 
   function print() {
     const frame = document.createElement('iframe');
@@ -115,44 +92,33 @@ export default function SaleDetails({ sale, onClose }) {
               </div>
             </header>
             <div className="receipt-parties">
-              <div><span>Sold to</span><strong>{sale.customer || 'Walk-in customer'}</strong></div>
+              <div><span>Sold to</span><strong>{sale.customer || 'Walk-in customer'}</strong>{sale.customerPhone && <span>{sale.customerPhone}</span>}</div>
               <div><span>Salesperson</span><strong>{sale.cashierName || '—'}</strong></div>
             </div>
             <div className="receipt-table-wrap">
               <table className="receipt-table">
-                <thead><tr><th>Item</th><th>SKU</th><th>Qty</th><th>Unit price</th>{hasDiscount && <th>Discount</th>}<th>GST</th><th>Amount</th></tr></thead>
+                <thead><tr><th>Item</th><th>Base price</th><th>GST %</th><th>Unit price</th><th>Qty</th>{hasDiscount && <th>Discount</th>}<th>Amount</th></tr></thead>
                 <tbody>{sale.lines.map((line, index) => <tr key={line.productId + '-' + index}>
                   <td><strong>{line.productName}</strong></td>
-                  <td className="receipt-sku">{line.sku || '—'}</td>
-                  <td>{line.quantityMilli / 1000} {line.unit}</td>
-                  <td>{money(line.unitPricePaise)}{Number(line.mrpPaise) > Number(line.unitPricePaise) && <small>MRP {money(line.mrpPaise)}</small>}</td>
-                  {hasDiscount && <td>{money(line.discountPaise)}</td>}
+                  <td>{Number(line.quantityMilli) > 0 ? money(Math.round((Number(line.totalPaise) - Number(line.taxPaise || 0)) * 1000 / Number(line.quantityMilli))) : '—'}</td>
                   <td>{Number(line.gstPercent) || 0}%</td>
+                  <td>{money(line.unitPricePaise)}{Number(line.mrpPaise) > Number(line.unitPricePaise) && <small>MRP {money(line.mrpPaise)}</small>}</td>
+                  <td>{line.quantityMilli / 1000} {line.unit}</td>
+                  {hasDiscount && <td>{money(line.discountPaise)}</td>}
                   <td><strong>{money(line.totalPaise)}</strong></td>
                 </tr>)}</tbody>
               </table>
             </div>
             <section className="receipt-summary" aria-label="Tax and payment summary">
-              <div className="receipt-summary-columns">
-                <div className="receipt-tax-breakdown">
-                  <h4>GST breakdown</h4>
-                  <table>
-                    <thead><tr><th>Rate</th><th>Taxable value</th><th>GST amount</th></tr></thead>
-                    <tbody>{taxes.map(row => <tr key={row.rate}><td>{row.rate}%</td><td>{money(row.taxable)}</td><td>{money(row.tax)}</td></tr>)}</tbody>
-                  </table>
-                  {taxComponents.map(([label, amount]) => <div className="receipt-tax-component" key={label}><span>{label}</span><strong>{money(amount)}</strong></div>)}
-                  {!hasTaxComponents && Number(sale.taxPaise) > 0 && <p className="receipt-tax-note">CGST / SGST / IGST split was not recorded for this sale.</p>}
-                </div>
-                <div className="receipt-payment-breakdown">
-                  <h4>Payment details</h4>
-                  {payments.length ? payments.map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>) : <p>Payment method not recorded</p>}
-                </div>
-              </div>
               <div className="receipt-totals">
                 <div><span>Taxable subtotal</span><strong>{money(subtotal)}</strong></div>
                 <div><span>GST included</span><strong>{money(sale.taxPaise)}</strong></div>
                 <div className="receipt-grand-total"><strong>Total paid</strong><strong>{money(sale.totalPaise)}</strong></div>
                 {sale.refundedPaise > 0 && <div><span>Refunded</span><strong>{money(sale.refundedPaise)}</strong></div>}
+              </div>
+              <div className="receipt-payment-breakdown">
+                <h4>Payment details</h4>
+                {payments.length ? payments.map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>) : <p>Payment method not recorded</p>}
               </div>
             </section>
             {saleRefunds.length > 0 && <section className="receipt-returns">

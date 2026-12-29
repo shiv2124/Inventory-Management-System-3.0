@@ -445,9 +445,6 @@ onChange={e => setSearchQuery(e.target.value)}  />
                             "neutral"} >
                             {po.status}
                           </Badge>
-                          {po.approvalNote && (
-                            <div className="text-[10px] text-rose-600 italic mt-0.5">Note: "{po.approvalNote}"</div>
-                          )}
                         </td>
 
                         <td className="text-right">

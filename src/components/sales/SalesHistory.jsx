@@ -21,7 +21,7 @@ export default function SalesHistory() {
   const [search, setSearch] = useState(''), [status, setStatus] = useState('ALL'), [payment, setPayment] = useState('ALL');
   const [from, setFrom] = useState(''), [to, setTo] = useState(''), [selectedId, setSelectedId] = useState(null);
   const filtered = sales.filter(s => (!from || day(s.createdAt) >= from) && (!to || day(s.createdAt) <= to) && (status === 'ALL' || s.status === status) && (payment === 'ALL' || payment === 'CASH' && s.payment.cashPaise > 0 || payment === 'UPI' && (s.payment.upiPaise > 0 || s.payment.electronicMethod === 'UPI' && s.payment.electronicPaise > 0) || payment === 'CARD' && (s.payment.cardPaise > 0 || s.payment.electronicMethod === 'CARD' && s.payment.electronicPaise > 0)) &&
-    matchesDetails(search, s.number, s.customer || 'Walk-in customer', s.cashierName, s.status, s.createdAt,
+    matchesDetails(search, s.number, s.customer || 'Walk-in customer', s.customerPhone, s.cashierName, s.status, s.createdAt,
       money(s.totalPaise), money(s.refundedPaise), money(s.taxPaise), s.payment?.reference, s.payment?.electronicMethod,
       s.shop?.name, s.shop?.address, s.shop?.gstin, s.lines.map(l => [l.productName, l.sku, l.unit, l.gstPercent,
         l.quantityMilli / 1000, money(l.unitPricePaise), money(l.mrpPaise), money(l.discountPaise), money(l.totalPaise)])));

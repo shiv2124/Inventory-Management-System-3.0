@@ -226,10 +226,10 @@ test('checkout allocates across two batches at one approved price; refund restor
   await assert.rejects(handleInventoryAction(db,'receiver',{...receive('over',10,0,[{quantity:10,mrp:36.01,mrpConfirmed:true,expiryDate:'2030-06-01'}]),poId:'po2'}), /Maximum allowed printed MRP/);
   await handleInventoryAction(db,'receiver',{...receive('new',10,0,[{quantity:10,mrp:36,expiryDate:'2030-06-01'}]),poId:'po2'});
   await handleSalesAction(db,'owner',{action:'openRegister',operationId:'open',openingPaise:50000,registerName:'Counter'});
-  const result=await handleSalesAction(db,'owner',{action:'checkout',operationId:'sale',lines:[{productId:'water',quantity:7,expectedPricePaise:1500,unitPricePaise:1500,discountPaise:0}],payment:{cashPaise:10500,cashTenderedPaise:11000}});
+  const result=await handleSalesAction(db,'owner',{action:'checkout',customer:'Test Customer',customerPhone:'+12025550101',operationId:'sale',lines:[{productId:'water',quantity:7,expectedPricePaise:1500,unitPricePaise:1500,discountPaise:0}],payment:{cashPaise:10500,cashTenderedPaise:11000}});
   assert.equal(result.sale.totalPaise,10500);assert.deepEqual(result.sale.lines[0].batchAllocations.map(a=>a.quantity),[5,2]);assert.equal(db.read('products/water').stockQuantity,8);
   assert.ok(!JSON.stringify(result.sale).includes('unitCostPaise'));
-  const again=await handleSalesAction(db,'owner',{action:'checkout',operationId:'sale'});assert.equal(again.saleId,result.saleId);assert.equal(db.read('products/water').stockQuantity,8);
+  const again=await handleSalesAction(db,'owner',{action:'checkout',customer:'Test Customer',customerPhone:'+12025550101',operationId:'sale'});assert.equal(again.saleId,result.saleId);assert.equal(db.read('products/water').stockQuantity,8);
   await handleSalesAction(db,'owner',{action:'refund',operationId:'refund',saleId:result.saleId,reason:'Unopened return',method:'CASH',returns:[{productId:'water',quantity:1,restock:true}]});
   assert.equal(db.read('products/water').stockQuantity,9);assert.equal(db.read('sales/'+result.saleId).status,'PARTIALLY_REFUNDED');
 });

@@ -3,7 +3,7 @@ import Form from '../ui/Form';
 import NumberInput from '../ui/NumberInput';
 import Select from '../ui/Select';
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { publishAction } from '../../hooks/actionFeedback';
 import { useAuth } from '../../context/AuthContext';
 import { useSales } from '../../hooks/useSales';
 import useSalesTask from '../../hooks/useSalesTask';
@@ -32,13 +32,12 @@ function advanceOnEnter(event) {
 }
 
 export default function RegisterSessions() {
-  const navigate = useNavigate();
   const { currentUser, can } = useAuth();
   const { sessions, cashMovements } = useSales();
   const uid = currentUser.uid || currentUser.id;
   const session = sessions.find(s => s.cashierUid === uid && s.status === 'OPEN');
   const task = useSalesTask();
-  const [opening, setOpening] = useState(''), [register, setRegister] = useState('Main counter');
+  const [opening, setOpening] = useState(''), [register, setRegister] = useState('');
   const [counted, setCounted] = useState(''), [note, setNote] = useState('');
   const [direction, setDirection] = useState('IN'), [amount, setAmount] = useState(''), [reason, setReason] = useState('');
   const [search, setSearch] = useState(''), [status, setStatus] = useState('ALL');
@@ -87,7 +86,7 @@ export default function RegisterSessions() {
 
   return <div ref={node => list.attachTop(node)} tabIndex={-1} className="page outline-none"><PageHeader title="Register Sessions" subtitle="Open your till, record authorized cash movements and reconcile the drawer at closing." /><SalesNotice task={task} />
     {canBill && <Card className="register-summary p-5 space-y-4">
-      {!session ? <Form onKeyDown={advanceOnEnter} onSubmit={() => task.run('openRegister', { openingPaise: paise(opening), registerName: register }, () => navigate('/sales/pos'))}>
+      {!session ? <Form onKeyDown={advanceOnEnter} onSubmit={() => task.run('openRegister', { openingPaise: paise(opening), registerName: register }, () => publishAction('Register opened.', { path: '/sales/pos' }))}>
         <fieldset disabled={task.locked} className="register-fields">
           <label className="text-xs"><span className="field-label">Register name</span><Input ref={firstField} required maxLength={80} value={register} onChange={e => setRegister(e.target.value)} /></label>
           <label className="text-xs"><span className="field-label">Opening cash (₹)</span><NumberInput  min="0" step="0.01" required value={opening} onChange={e => setOpening(e.target.value)} /></label>

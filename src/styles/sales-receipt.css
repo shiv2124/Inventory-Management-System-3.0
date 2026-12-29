@@ -38,7 +38,7 @@
 .receipt-address small { display: block; font-size: 11px; }
 .receipt-seller p, .receipt-returns p { margin: 0; }
 .receipt-seller p, .receipt-identification span, .receipt-parties span,
-.receipt-sku, .receipt-table small, .receipt-returns { color: var(--muted-text-color); font-size: 12px; }
+.receipt-table small, .receipt-returns { color: var(--muted-text-color); font-size: 12px; }
 .receipt-identification { display: flex; flex-direction: column; align-items: flex-end; text-align: right; flex: none; gap: 3px; }
 .receipt-print-title { display: none; }
 .receipt-status { border: 1px solid var(--border-color); border-radius: 20px; padding: 1px 9px; }
@@ -68,18 +68,12 @@
   text-transform: uppercase;
   white-space: nowrap;
 }
-.receipt-table :is(th, td):nth-child(-n+2) { text-align: left; }
+.receipt-table :is(th, td):first-child { text-align: left; }
 .receipt-table td:first-child { overflow-wrap: anywhere; }
-.receipt-table td:nth-child(n+3) { white-space: nowrap; }
+.receipt-table td:not(:first-child) { white-space: nowrap; }
 .receipt-summary { width: 100%; margin-top: 16px; }
-.receipt-summary-columns { display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px; padding-bottom: 16px; }
+.receipt-payment-breakdown { margin-top: 16px; padding: 12px 0; border-top: 1px solid var(--border-color); }
 .receipt-summary h4 { margin: 0 0 8px; font-size: 14px; font-weight: 700; }
-.receipt-tax-breakdown table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.receipt-tax-breakdown :is(th, td) { padding: 5px 4px; text-align: right; border-bottom: 1px solid var(--border-color); }
-.receipt-tax-breakdown :is(th, td):first-child { text-align: left; }
-.receipt-tax-breakdown th { color: var(--muted-text-color); font-weight: 600; }
-.receipt-tax-component { display: flex; justify-content: space-between; padding: 4px 0; font-size: 12px; }
-.receipt-tax-note { margin: 6px 0 0; color: var(--muted-text-color); font-size: 11px; }
 .receipt-payment-breakdown > div, .receipt-totals > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
 .receipt-payment-breakdown p { color: var(--muted-text-color); font-size: 12px; }
 .receipt-totals { border-top: 1px solid var(--border-color); padding-top: 8px; }
@@ -94,7 +88,6 @@
 @media (max-width: 520px) {
   .sales-receipt-dialog { padding: 14px; }
   .receipt-heading, .receipt-parties { flex-wrap: wrap; }
-  .receipt-summary-columns { grid-template-columns: 1fr; gap: 14px; }
 }
 @media print {
   .receipt-print-title { display: block; margin: 0 0 4px; font-size: 18px; font-weight: 700; }

@@ -53,7 +53,7 @@ test('Spark receiving records quantities while the public PO projection omits co
   assert.equal((await getDoc(doc(clients.receiver.db,'purchase_order_receiving',poId))).data().status,'COMPLETED');
   const pending=await invoke('viewer',{action:'availability'});assert.equal(pending.water.pending,20);});
 test('Spark price review blocks lower-MRP stock while approving eligible batches',async()=>{await invoke('pricer',{action:'activatePrice',productId:'water',price:52,shelfConfirmed:true,expectedVersion:1});const mixed=await invoke('viewer',{action:'availability'});assert.equal(mixed.water.sellable,10);assert.equal(mixed.water.pending,10);await invoke('pricer',{action:'setPrice',productId:'water',price:48,expectedVersion:2});const data=await invoke('viewer',{action:'availability'});assert.equal(data.water.sellable,20);assert.equal(data.legacy.unallocated,23);});
-test('Spark register and checkout allocate two batches with no cost disclosure',async()=>{await invoke('cashier',{action:'openRegister',operationId:'open1',openingPaise:50000,registerName:'Test'},'sales');const result=await invoke('cashier',{action:'checkout',operationId:'sale1',lines:[{productId:'water',quantity:12,expectedPricePaise:4800,unitPricePaise:4800,discountPaise:0}],payment:{cashPaise:57600,cashTenderedPaise:60000}},'sales');assert.equal(result.sale.totalPaise,57600);assert.deepEqual(result.sale.lines[0].batchAllocations.map(a=>a.quantity),[10,2]);assert.equal((await getDoc(doc(clients.owner.db,'products','water'))).data().stockQuantity,8);});
+test('Spark register and checkout allocate two batches with no cost disclosure',async()=>{await invoke('cashier',{action:'openRegister',operationId:'open1',openingPaise:50000,registerName:'Test'},'sales');const result=await invoke('cashier',{action:'checkout',customer:'Test Customer',customerPhone:'+12025550101',operationId:'sale1',lines:[{productId:'water',quantity:12,expectedPricePaise:4800,unitPricePaise:4800,discountPaise:0}],payment:{cashPaise:57600,cashTenderedPaise:60000}},'sales');assert.equal(result.sale.totalPaise,57600);assert.deepEqual(result.sale.lines[0].batchAllocations.map(a=>a.quantity),[10,2]);assert.equal((await getDoc(doc(clients.owner.db,'products','water'))).data().stockQuantity,8);});
 test('Spark returns restore the original batch and preserve the original bill price',async()=>{await invoke('cashier',{action:'refund',operationId:'refund1',saleId:'cashier_sale1',reason:'Unopened return',method:'CASH',returns:[{productId:'water',quantity:1,restock:true}]},'sales');assert.equal((await getDoc(doc(clients.owner.db,'products','water'))).data().stockQuantity,9);});
 test('Spark direct writes cannot bypass cost visibility, margin policy, or maker-checker',async()=>{
   await assert.rejects(getDocs(collection(clients.viewer.db,'product_costs')));
@@ -72,7 +72,7 @@ test('Spark supports eight distinct products within a transaction',async()=>{
   await invoke('receiver',{action:'receive',operationId:'bulkgrn',poId:result.item.id,invoiceNumber:'BULK',invoiceDate:'2026-12-09',receivedItems:items.map(i=>({productId:i.productId,receivedQty:10,damagedQty:0,expiryGroups:[{quantity:10,mrp:60,expiryDate:'2030-01-01'}]}))});
   const review=await invoke('pricer',{action:'approveStockMany',products:items.map(i=>({productId:i.productId}))});
   assert.equal(review.success,true);
-  await invoke('cashier',{action:'checkout',operationId:'bulksale',lines:items.map(i=>({productId:i.productId,quantity:1,expectedPricePaise:5000,unitPricePaise:5000,discountPaise:0})),payment:{cashPaise:40000,cashTenderedPaise:40000}},'sales');
+  await invoke('cashier',{action:'checkout',customer:'Test Customer',customerPhone:'+12025550101',operationId:'bulksale',lines:items.map(i=>({productId:i.productId,quantity:1,expectedPricePaise:5000,unitPricePaise:5000,discountPaise:0})),payment:{cashPaise:40000,cashTenderedPaise:40000}},'sales');
 });
 
 test('A single approved PR can reserve and receive one supplier PO for 50 products',async()=>{
@@ -98,7 +98,7 @@ test('A single approved PR can reserve and receive one supplier PO for 50 produc
   }));
   const reviewed=await invoke('pricer',{action:'approveStockMany',products:items.map(i=>({productId:i.productId}))});
   assert.equal(reviewed.success,true,JSON.stringify(reviewed.outcomes.filter(o=>!o.success)));
-  const request={action:'checkout',operationId:'linkedBulkSale',lines:items.map(i=>({productId:i.productId,quantity:1,expectedPricePaise:4500,unitPricePaise:4500,discountPaise:0})),payment:{cashPaise:225000,cashTenderedPaise:225000}};
+  const request={action:'checkout',customer:'Test Customer',customerPhone:'+12025550101',operationId:'linkedBulkSale',lines:items.map(i=>({productId:i.productId,quantity:1,expectedPricePaise:4500,unitPricePaise:4500,discountPaise:0})),payment:{cashPaise:225000,cashTenderedPaise:225000}};
   const sale=await handleLargeCheckout(tenantDatabase(adminDb,storeId),'cashier',request);
   assert.equal(sale.sale.lines.length,50);
   assert.equal(sale.sale.totalPaise,225000);
@@ -155,7 +155,7 @@ test('existing stock setup supports protected costs, trusted pricing and POS wit
  await invoke('pricer',{action:'approveStock',productId:'legacy'});
  assert.equal((await invoke('viewer',{action:'availability'})).legacy.sellable,23);
  await assert.rejects(getDoc(doc(clients.cashier.db,'product_costs','legacy')));
- await invoke('cashier',{action:'checkout',operationId:'opening-sale',lines:[{productId:'legacy',quantity:1,expectedPricePaise:4500,unitPricePaise:4500,discountPaise:0}],payment:{cashPaise:4500,cashTenderedPaise:4500}},'sales');
+ await invoke('cashier',{action:'checkout',customer:'Test Customer',customerPhone:'+12025550101',operationId:'opening-sale',lines:[{productId:'legacy',quantity:1,expectedPricePaise:4500,unitPricePaise:4500,discountPaise:0}],payment:{cashPaise:4500,cashTenderedPaise:4500}},'sales');
  assert.equal((await getDoc(doc(clients.owner.db,'products','legacy'))).data().stockQuantity,22);
  assert.equal((await getDoc(doc(clients.owner.db,'product_costs','legacy'))).data().openingCosts.opening.unitCostPaise,4000);
 });
@@ -217,7 +217,7 @@ test('POS checkout across multiple approved batches',async()=>{
  await assert.rejects(invalid.commit(),{code:'permission-denied'});
  assert.equal((await getDoc(doc(db,'receipt_stock',id))).data().quantity,80);
  const quantity=80;
- const result=await invoke('owner',{action:'checkout',operationId:'sellmilk',lines:[{productId:id,quantity,expectedPricePaise:7200,unitPricePaise:7200,discountPaise:0}],payment:{cashPaise:quantity*7200,cashTenderedPaise:quantity*7200}},'sales');
+ const result=await invoke('owner',{action:'checkout',customer:'Test Customer',customerPhone:'+12025550101',operationId:'sellmilk',lines:[{productId:id,quantity,expectedPricePaise:7200,unitPricePaise:7200,discountPaise:0}],payment:{cashPaise:quantity*7200,cashTenderedPaise:quantity*7200}},'sales');
  assert.equal(result.sale.totalPaise,quantity*7200);
  assert.equal(result.sale.lines[0].batchAllocations.length,8);
  assert.equal((await getDoc(doc(clients.owner.db,'products',id))).data().stockQuantity,0);
@@ -244,7 +244,7 @@ test('legacy approved stock remains sellable only while its effective policy is 
  // Older approvals must be reviewed once to establish the current policy hierarchy.
  assert.equal((await invoke('viewer',{action:'availability'}))[id].sellable,0);
  await invoke('owner',{action:'approveStock',productId:id});
- const request={action:'checkout',operationId:'legacy-first',lines:[{productId:id,quantity:1,expectedPricePaise:5000,unitPricePaise:5000,discountPaise:0}],payment:{cashPaise:5000,cashTenderedPaise:5000}};
+ const request={action:'checkout',customer:'Test Customer',customerPhone:'+12025550101',operationId:'legacy-first',lines:[{productId:id,quantity:1,expectedPricePaise:5000,unitPricePaise:5000,discountPaise:0}],payment:{cashPaise:5000,cashTenderedPaise:5000}};
  const first=await invoke('cashier',request,'sales');
  assert.equal(first.sale.totalPaise,5000);
  await invoke('owner',{action:'setPolicy',scope:'product_'+id,minimum:15});
@@ -342,7 +342,7 @@ test('POS cannot sell damaged units and can sell the remaining good units',async
  await invoke('owner',{action:'approveStock',productId:id});
  try { await invoke('cashier',{action:'openRegister',operationId:'damage-open',openingPaise:50000,registerName:'Damage test'},'sales'); }
  catch(error){if(!/already open/.test(error.message))throw error;}
- const sale=q=>({action:'checkout',operationId:'damage-sale-'+q,lines:[{productId:id,quantity:q,expectedPricePaise:5000,unitPricePaise:5000,discountPaise:0}],payment:{cashPaise:q*5000,cashTenderedPaise:q*5000}});
+ const sale=q=>({action:'checkout',customer:'Test Customer',customerPhone:'+12025550101',operationId:'damage-sale-'+q,lines:[{productId:id,quantity:q,expectedPricePaise:5000,unitPricePaise:5000,discountPaise:0}],payment:{cashPaise:q*5000,cashTenderedPaise:q*5000}});
  await assert.rejects(invoke('cashier',sale(8),'sales'));
  await invoke('cashier',sale(6),'sales');
  const oldBinding=(await getDoc(doc(clients.owner.db,'pricing_rule_bindings',id))).data();

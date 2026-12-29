@@ -75,6 +75,7 @@ export async function handleSalesAction(db, uid, data) {
     const now = new Date().toISOString();
     let result;
     if (action === 'openRegister') {
+      if (!text(data.registerName, 80)) fail('Enter a register name.');
       const pointer = db.doc(`register_owners/${uid}`);
       if ((await tx.get(pointer)).exists) fail('A register session is already open.', 'failed-precondition');
       const sessionId = `${uid}_${operationId}`;
@@ -115,7 +116,7 @@ export async function handleSalesAction(db, uid, data) {
         if (data.holdRevision && !hold.exists) fail('This held bill was already completed or discarded in another tab.', 'failed-precondition');
         if (hold.exists && hold.data().revision !== data.holdRevision) fail('This held bill was changed in another tab. Reload it before continuing.', 'failed-precondition');
         // Saved lines are only a draft; all prices, permissions and stock are rechecked at checkout.
-        tx.set(holdRef, { id: holdRef.id, cashierUid: uid, cashierName: actor.name || 'Staff', label: text(data.label || 'Held bill', 80), customer: text(data.customer, 100), lines, revision: operationId, createdAt: hold.exists ? hold.data().createdAt : now, updatedAt: now });
+        tx.set(holdRef, { id: holdRef.id, cashierUid: uid, cashierName: actor.name || 'Staff', label: text(data.label || 'Held bill', 80), customer: text(data.customer, 100), customerPhone: text(data.customerPhone, 16), lines, revision: operationId, createdAt: hold.exists ? hold.data().createdAt : now, updatedAt: now });
         result = { holdId: holdRef.id, message: 'Bill held. Stock has not been deducted.' };
       }
     } else if (action === 'checkout') {
@@ -172,7 +173,10 @@ export async function handleSalesAction(db, uid, data) {
       const totalPaise = integer(lines.reduce((sum, line) => sum + line.totalPaise, 0));
       const tender = payment(data.payment || {}, totalPaise);
       const saleId = `${uid}_${operationId}`;
-      const sale = { id: saleId, number: `SALE-${year}-${String(sequence).padStart(6, '0')}`, cashierUid: uid, cashierName: actor.name || 'Staff', sessionId: session.ref.id, customer: text(data.customer, 100), lines, totalPaise, taxPaise: lines.reduce((s, l) => s + l.taxPaise, 0), discountPaise: lines.reduce((s, l) => s + l.discountPaise, 0), refundedPaise: 0, payment: tender, status: 'COMPLETED', createdAt: now, shop: { ...(shop.exists ? shop.data() : {}), name: store?.data()?.name || (shop.exists && shop.data().name) || 'PulseStore' } };
+      const customer = text(data.customer, 100), customerPhone = text(data.customerPhone, 16);
+      if (!customer) fail('Enter the customer name.');
+      if (!/^\+[1-9][0-9]{6,14}$/.test(customerPhone)) fail('Enter a valid customer mobile number.');
+      const sale = { id: saleId, number: `SALE-${year}-${String(sequence).padStart(6, '0')}`, cashierUid: uid, cashierName: actor.name || 'Staff', sessionId: session.ref.id, customer, customerPhone, lines, totalPaise, taxPaise: lines.reduce((s, l) => s + l.taxPaise, 0), discountPaise: lines.reduce((s, l) => s + l.discountPaise, 0), refundedPaise: 0, payment: tender, status: 'COMPLETED', createdAt: now, shop: { ...(shop.exists ? shop.data() : {}), name: store?.data()?.name || (shop.exists && store.data().name) || 'PulseStore' } };
       tx.set(counterRef, { value: sequence, updatedAt: now });
       products.forEach((snap, index) => {
         const balance = (Math.round((Number(snap.data().stockQuantity) || 0) * 1000) - lines[index].quantityMilli) / 1000;
